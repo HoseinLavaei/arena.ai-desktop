@@ -992,8 +992,8 @@
       toast(state.serverError || "No connection to the local server. Request not sent.", 'error', "Server unavailable");
       return;
     }
-    if (state.status && !state.authenticated) {
-      toast("Log in first in a separate window or using cookies.", 'warning', "Not signed in");
+    if (state.status && !state.authenticated && !ownMode()) {
+      toast("Log in first, or switch to your own API keys in Settings → AI providers.", 'warning', "Not signed in");
       openSettings('connection');
       return;
     }

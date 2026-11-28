@@ -55,6 +55,7 @@
   function openSettings(initialTab = 'connection') {
     const tabDefs = [
       { id: 'connection', label: 'Account', icon: 'user' },
+      { id: 'providers', label: 'AI providers', icon: 'plug' },
       { id: 'permissions', label: 'Permissions', icon: 'shield' },
       { id: 'workspace', label: 'Folder', icon: 'folder' },
       { id: 'memory', label: 'Memory', icon: 'layers' },
@@ -956,6 +957,7 @@
 
     function contentFor(tab) {
       if (tab === 'permissions') return renderPermissionsPanel();
+      if (tab === 'providers') return renderProvidersPanel(refreshPanel);
       if (tab === 'workspace') return renderWorkspacePanel();
       if (tab === 'memory') return renderMemoryPanel();
       if (tab === 'automations') return renderAutomationsPanel();

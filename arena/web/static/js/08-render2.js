@@ -564,7 +564,8 @@
   function renderUsageBar() {
     if (!els.usageBarWrap || !els.usageBarFill || !els.usageBarLabel) return;
     const p = state.pulse;
-    if (!p || state.demo) {
+    // Own-API-key chats do not use Arena's daily balance; the provider bills them.
+    if (!p || state.demo || ownMode()) {
       els.usageBarWrap.hidden = true;
       return;
     }

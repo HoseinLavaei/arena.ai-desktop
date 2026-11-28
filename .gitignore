@@ -39,3 +39,6 @@ test-results/
 # test fixtures recorded from real arena.ai streams
 !tests/data/
 !tests/data/**
+
+# local agent skill notes (kept out of the repo)
+SKILL.md

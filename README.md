@@ -12,7 +12,7 @@
 <div align="center">
   <a href="https://github.com/PlayzAe/arena.ai-desktop/stargazers"><img src="https://img.shields.io/github/stars/PlayzAe/arena.ai-desktop?style=flat-square&color=crimson" alt="GitHub stars" /></a>
   <a href="https://github.com/PlayzAe/arena.ai-desktop/releases/latest"><img src="https://img.shields.io/github/v/release/PlayzAe/arena.ai-desktop?style=flat-square" alt="Latest release" /></a>
-  <img src="https://img.shields.io/badge/version-1.6.0-brightgreen?style=flat-square" alt="v1.5.0" />
+  <img src="https://img.shields.io/badge/version-1.7.0-brightgreen?style=flat-square" alt="v1.5.0" />
   <img src="https://img.shields.io/badge/models-400%2B-10B981?style=flat-square" alt="400+ models" />
   <img src="https://img.shields.io/badge/Platform-Windows_(macOS%20%26%20Linux%20planned)-blue?style=flat-square" alt="Platform" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT license" /></a>
@@ -32,8 +32,8 @@
 ## Contents
 
 - [Download](#download)
-- [What's new in v1.6.0](#whats-new-in-v160)
-- [What's new in v1.5.0](#whats-new-in-v150)
+- [What's new in v1.7.0](#whats-new-in-v170)
+- [Earlier versions](#earlier-versions)
 - [What it does](#what-it-does)
 - [How it works](#how-it-works)
 - [Repository layout](#repository-layout)
@@ -44,7 +44,49 @@
 - [Roadmap: macOS and Linux](#roadmap-macos-and-linux)
 - [Translations](#translations)
 
-## What's new in v1.6.0
+## What's new in v1.7.0
+
+### Use your own AI: API keys and endpoints
+- **Settings → AI providers** adds any provider with its endpoint and key: OpenAI, Google Gemini (AI Studio), OpenRouter, Anthropic (Claude), xAI (Grok), Groq, DeepSeek, Mistral, Qwen (Alibaba Cloud), Kimi (Moonshot), Z.ai (GLM), OpenCode Zen, Cerebras, Hugging Face, SambaNova, Vercel AI Gateway, Together, Fireworks, NVIDIA NIM, Perplexity, a local **Ollama** or **LM Studio**, or any **custom OpenAI-compatible** server. **Test** lists the models before you save; keys are encrypted on this computer and never shown again.
+- Every model shows what it can do: **Can edit files** (tool calling), **Chat only**, **Vision**, and its **context window** (for example 1M for Gemini). **Check tools** sends one tiny request and records whether that model really calls tools.
+- Your models appear in the Direct model picker with their logo. Tool-capable models come first.
+- **First start asks** how you want to use the app: *Continue with Arena.ai* or *Use my own API key*. Switch any time in Settings → AI providers.
+
+### Arena.ai and your own keys never mix
+- Two modes: **Arena.ai account** or **My own API keys**. In own-key mode the app never talks to arena.ai: no sign-in needed, Arena chats and the Arena usage bar are hidden, and only Direct mode is available. In Arena mode your provider models are hidden and cannot be sent to.
+- Own-key chats are stored apart (`source: byok`), belong to no Arena account, and a chat stays on the side it started on: an Arena chat cannot switch to a provider model or the other way round.
+
+### Own-key chats that can work on your files
+- With **Workspace Sync** on and a tool-capable model, the model gets native tools: list, read, search, write, edit, mkdir, delete, run commands (with live output and background servers), all under the same permission modes and Undo checkpoints as the Local Agent.
+- Your **MCP connectors** are offered as tools too, so Gemini, GPT, Claude or a local model can drive x64dbg, Blender, Godot and the rest.
+- It only acts when asked: "hi" gets a normal answer, never files or `npm install`.
+- **Skills**: save a `SKILL.md` in Settings → AI providers (or keep one in the project's `.arena/skills` / `.claude/skills`), then start a message with `/skill-name` to use it. With tools on, the model can also load skills by itself. `AGENTS.md` and `MEMORY.md` reach the model like in the Local Agent.
+- After each reply: tokens used (in/out), the model's context window, and the provider's rate-limit headroom and reset time when the provider reports them. **Auto-compact** leaves the oldest messages out of the request when a chat would overflow the context window (the saved chat keeps everything).
+
+### Local OpenAI-compatible API (issue #17)
+- Settings → AI providers → **Local OpenAI-compatible API** serves `http://127.0.0.1:20141/v1` (`/models`, `/chat/completions`, streaming and tools) with its own key, so IDEs and tools (Continue, Cline, Open WebUI, scripts using the `openai` package) can use your providers, and Arena's Direct models while you are signed in. Send `X-Session-Id` to keep one Arena conversation per client chat. Loopback only, key required, other Host headers refused.
+
+### MCP, fixed and extended (issue #15)
+- **HTTP MCP servers work from the UI.** The connector list used to mark every URL server "not supported"; the Add form now takes a URL (`http://127.0.0.1:3000/mcp`) and sends env lines as HTTP headers.
+- **Legacy HTTP+SSE servers** (`/sse` + endpoint event) are supported, as used by x64dbg's plugin and many others.
+- Newest protocol negotiated (`2025-06-18`, falls back to what the server speaks) with the `MCP-Protocol-Version` header; an expired session is reopened once instead of failing.
+- Event streams are read as they arrive and as UTF-8 (they used to wait for 512 bytes and could garble non-English text).
+- **22 new presets** for the programs people connect most: Blender, Godot, Unity, FreeCAD, Ableton Live, Figma Dev Mode, x64dbg, Ghidra, IDA Pro, Windows desktop, Excel, Obsidian, Notion, Jira & Confluence, Chrome DevTools, Context7, Brave Search, PostgreSQL, SQLite, Supabase, Stripe and Home Assistant (31 presets in total).
+- `${VAR}` in a connector's arguments can name the connector's own env value, so keys stay out of the visible command line.
+
+### Fixes
+- Bypass permissions mode crashed the Local Agent (`KeyError: 'bypassPermissions'`).
+- The local API refused to share its port silently with another program (Windows `SO_REUSEADDR`).
+- Merged the 1.6.0 hardening and the capability roadmap from #13 and #14 (local files to the sandbox, project tree + editor, workspace auto-refresh, signed releases, Linux/macOS updater).
+
+### Tests
+- 65 new tests: providers (validation, key storage, capability detection, OpenAI/Gemini/Anthropic stream parsing incl. split UTF-8 and Gemini's index-less tool calls), own-key chats (mode separation, tool loop, MCP, skills, auto-compact), the local OpenAI API over real HTTP, and MCP transports against fake HTTP and legacy-SSE servers.
+- Checked live: Gemini with a real key listed 30 chat models, wrote files into a project folder, ignored "hi", and called x64dbg's `debug_get_state` over MCP (80 tools) through both HTTP and SSE transports.
+
+## Earlier versions
+
+<details>
+<summary>What was new in v1.6.0</summary>
 
 ### After the first 1.6.0 builds: fixes from real use
 - **Dropped streams no longer lose the project.** After every Code turn the app asks Arena for the finished project (`/api/evaluation/webdev/<message id>`: every text file with its final content, the image names and the live site link) and brings your folder up to date. This is what fixes "Ready to build" showing locally while the real site was built on Arena.
@@ -102,7 +144,10 @@ python scripts/build.py --bump patch    # raise the version first (patch | minor
 ```
 The version lives only in `arena/__init__.py`.
 
-## What's new in v1.5.0
+</details>
+
+<details>
+<summary>What was new in v1.5.0</summary>
 
 ### Reliability fixes (after 1.5.0)
 
@@ -157,7 +202,7 @@ The typewriter animation ("asking Terry", "beam searching", etc.) now reliably s
 
 `app.js` split from one 11,316-line file into 14 source modules in `js/`, each under 1,500 lines. Concatenated into `app.js` by `python scripts/build-js.py`. Same IIFE, zero runtime change. Only the frontend is split so far: the backend `arena/web/app.py` (about 8,000 lines: Flask routes, chat and agent loops, the Arena Agent stream, uploads, workspace) is still one module, and splitting it into smaller files is planned for the next release.
 
-### Previous: v1.4.0
+</details>
 
 <details>
 <summary>What was new in v1.4.0</summary>
@@ -172,8 +217,6 @@ The typewriter animation ("asking Terry", "beam searching", etc.) now reliably s
 
 </details>
 
-### Previous: v1.3.0
-
 <details>
 <summary>What was new in v1.3.0</summary>
 
@@ -186,8 +229,6 @@ The typewriter animation ("asking Terry", "beam searching", etc.) now reliably s
 - Upload endpoint unblocked, caps enforced, null bytes stripped, preview CSP updated
 
 </details>
-
-### Previous security work (v1.2.0-alpha → beta, carried forward)
 
 <details>
 <summary>22 findings fixed in v1.2.0</summary>

@@ -3470,3 +3470,27 @@ body.is-resizing-y, body.is-resizing-y * { cursor: ns-resize !important; }
 }
 .file-editor:focus-visible { outline-offset: -2px; }
 .file-editor-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+
+/* v1.7.0: your own AI providers and the first-start choice */
+.byok-field { display: grid; gap: 4px; margin-top: 8px; }
+.byok-panel select.input { width: 100%; }
+.byok-card .setting-actions { margin-top: 6px; }
+.byok-details { margin-top: 6px; }
+.byok-details summary { cursor: pointer; color: var(--text-soft); font-size: 12px; }
+.byok-models { display: grid; gap: 4px; margin-top: 6px; max-height: 260px; overflow: auto; }
+.byok-model { display: flex; align-items: center; gap: 6px; font-size: 12px; min-height: 26px; }
+.byok-model-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.byok-badge { padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.byok-badge.is-verified, .byok-badge.is-yes { color: var(--accent); border-color: #48634e; }
+.byok-badge.is-no, .byok-badge.is-failed { color: var(--muted); border-style: dashed; }
+.onboard-choices { display: grid; gap: 10px; }
+.onboard-choice { display: flex; gap: 12px; align-items: flex-start; text-align: left; padding: 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface-raised); color: var(--text); cursor: pointer; }
+.onboard-choice:hover, .onboard-choice:focus-visible { border-color: var(--accent); background: var(--surface-hover); }
+.onboard-icon { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; background: var(--surface-soft); color: var(--accent); }
+.onboard-copy { display: grid; gap: 4px; }
+.onboard-copy span { color: var(--text-soft); font-size: 13px; line-height: 1.45; }
+
+.byok-use { grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
+.byok-use .onboard-choice.is-active { border-color: var(--accent); background: #232b25; }
+.preset-found { color: var(--muted); }
+.preset-found.is-found { color: var(--accent); }

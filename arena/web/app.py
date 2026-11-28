@@ -24,6 +24,7 @@ PARTS = (
     "send",
     "workspace",
     "connectors",
+    "byok",
 )
 
 

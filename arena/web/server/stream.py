@@ -164,6 +164,8 @@ def _resolve_auto_modality(message: str, has_image: bool = False) -> str:
 
 @app.route("/api/arena-chats")
 def api_arena_chats():
+    if _own_mode():
+        return jsonify({"ok": True, "entries": []})  # own-key mode shows no Arena chats
     client = get_client()
     if not _signed_in_somewhere(client):
         return jsonify({"ok": False, "entries": [], "error": "Not signed in", "code": "auth"}), 401

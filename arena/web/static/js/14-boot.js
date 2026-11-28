@@ -753,6 +753,11 @@
     try {
       const status = await loadStatus({ initial: true });
       if (status) {
+        await loadByok();
+        // Own-key mode lives in Direct only.
+        if (ownMode() && state.mode !== 'direct') {
+          await changeMode('direct').catch(() => undefined);
+        }
         await Promise.allSettled([
           loadChats(),
           loadModels(state.modality, { quiet: true }),
@@ -763,7 +768,11 @@
         if (status.engine && normalizeEngine(status.engine).open) syncDock(false);
         updateComposerState();
         if (!state.demo && (engineStarting(status) || state.cloudChatsError)) watchEngineUntilReady();
-        if (!state.demo) void runFirstRunSetup().catch(() => { document.querySelector('.setup-overlay')?.remove(); });
+        if (!state.demo) {
+          void runFirstRunSetup()
+            .catch(() => { document.querySelector('.setup-overlay')?.remove(); })
+            .then(() => maybeShowOnboarding());
+        }
       } else {
         state.chatsLoading = false;
         state.chatsError = state.serverError || "Local server is unavailable.";

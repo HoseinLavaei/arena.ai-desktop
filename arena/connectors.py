@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import threading
@@ -161,9 +162,10 @@ def normalize_server_entry(name: str, raw: Any) -> Dict[str, Any]:
     transport_raw = str(raw.get("type") or raw.get("transport") or "").lower()
     url = raw.get("url") or raw.get("uri")
     command = raw.get("command") or raw.get("cmd")
-    if url and not command:
-        transport = "http"
-    elif transport_raw in ("streamable-http", "streamable_http", "http", "sse"):
+    if transport_raw == "sse" or (url and not command and transport_raw not in ("http", "streamable-http", "streamable_http")
+                                  and str(url).split("?")[0].rstrip("/").lower().endswith("/sse")):
+        transport = "sse"  # legacy HTTP+SSE servers (GET /sse, then POST to the announced endpoint)
+    elif (url and not command) or transport_raw in ("streamable-http", "streamable_http", "http"):
         transport = "http"
     else:
         transport = "stdio"
@@ -205,7 +207,7 @@ def configured_servers(path: Optional[Path] = None) -> Dict[str, Dict[str, Any]]
 
 
 def official_presets(workspace: Path) -> List[Dict[str, Any]]:
-    """Built-in official/vendor MCP presets, all using local STDIO transport."""
+    """Built-in official/vendor MCP presets (local STDIO commands and local HTTP servers)."""
     ws = str(Path(workspace).expanduser())
     memory_file = str((CONFIG_DIR / "mcp-memory.jsonl"))
     return [
@@ -277,6 +279,245 @@ def official_presets(workspace: Path) -> List[Dict[str, Any]]:
             "requirements": "Node.js (npx)", "docs": "https://github.com/microsoft/playwright-mcp",
             "Fields": [], "config": lambda v: {"command": "npx", "args": ["-y", "@playwright/mcp@latest"]},
         },
+        *software_presets(ws),
+    ]
+
+
+# Where desktop programs usually live, so a preset can say "found" before the user
+# installs its add-on.  Globs under Program Files / LocalAppData; names also via PATH.
+APP_LOCATIONS: Dict[str, Tuple[List[str], List[str]]] = {
+    "blender": (["blender"], ["Blender Foundation/Blender*/blender.exe"]),
+    "godot": (["godot", "godot4"], ["Godot*/Godot*.exe", "Programs/Godot*/Godot*.exe"]),
+    "unity": (["Unity"], ["Unity/Hub/Editor/*/Editor/Unity.exe", "Unity Hub/Unity Hub.exe"]),
+    "freecad": (["freecad"], ["FreeCAD*/bin/FreeCAD.exe"]),
+    "ableton": ([], ["Ableton/Live*/Program/Ableton Live*.exe"]),
+    "figma": ([], ["Figma/Figma.exe", "Figma/app-*/Figma.exe"]),
+    "x64dbg": (["x64dbg"], ["x64dbg/release/x64/x64dbg.exe", "x64dbg/x64/x64dbg.exe"]),
+    "ghidra": (["ghidraRun"], ["ghidra*/ghidraRun.bat"]),
+    "ida": (["ida64", "ida"], ["IDA*/ida*.exe"]),
+    "obsidian": ([], ["Obsidian/Obsidian.exe", "Programs/Obsidian/Obsidian.exe"]),
+    "excel": ([], ["Microsoft Office/root/Office*/EXCEL.EXE"]),
+    "chrome_devtools": (["chrome"], ["Google/Chrome/Application/chrome.exe"]),
+}
+
+
+def detect_app(preset_id: str) -> str:
+    """Path of the program a preset drives, or "" when it is not found here."""
+    names, globs = APP_LOCATIONS.get(preset_id, ([], []))
+    for name in names:
+        hit = shutil.which(name)
+        if hit:
+            return hit
+    roots = [os.environ.get(k) for k in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")] + [os.path.expanduser("~")]
+    for root in [r for r in roots if r]:
+        for pattern in globs:
+            hits = sorted(Path(root).glob(pattern))
+            if hits:
+                return str(hits[-1])  # newest version sorts last
+    return ""
+
+
+def _url_field(default: str, label: str = "Server URL") -> Dict[str, Any]:
+    return {"key": "url", "label": label, "type": "text", "default": default}
+
+
+def _http(url: str, token: str = "", header: str = "Authorization", scheme: str = "Bearer ") -> Dict[str, Any]:
+    entry: Dict[str, Any] = {"url": url}
+    if token:
+        entry["headers"] = {header: f"{scheme}{token}"}
+    return entry
+
+
+def software_presets(ws: str) -> List[Dict[str, Any]]:
+    """v1.7.0: MCP servers for the desktop programs and services people most
+    want an AI to drive.  Most need the program's own add-on running too; the
+    description says which.  Package names were checked on npm/PyPI."""
+    return [
+        {
+            "id": "blender", "name": "Blender", "vendor": "blender-mcp (ahujasid)", "category": "3D & games",
+            "description": "Create and change 3D scenes, objects and materials in Blender. Install the addon.py from the "
+                           "project page in Blender, then press Connect in its MCP panel.",
+            "requirements": "uv (uvx); Blender with the BlenderMCP add-on", "docs": "https://github.com/ahujasid/blender-mcp",
+            "Fields": [], "config": lambda v: {"command": "uvx", "args": ["blender-mcp"]},
+        },
+        {
+            "id": "godot", "name": "Godot", "vendor": "godot-mcp (Coding-Solo)", "category": "3D & games",
+            "description": "Launch the Godot editor, run projects, capture debug output and edit scenes.",
+            "requirements": "Node.js (npx); Godot 4", "docs": "https://github.com/Coding-Solo/godot-mcp",
+            "Fields": [{"key": "godot_path", "label": "Path to the Godot executable (optional)", "type": "text",
+                        "default": "", "required": False}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "@coding-solo/godot-mcp"],
+                                 **({"env": {"GODOT_PATH": v["godot_path"]}} if v.get("godot_path") else {})},
+        },
+        {
+            "id": "unity", "name": "Unity", "vendor": "MCP for Unity (Coplay)", "category": "3D & games",
+            "description": "Scenes, GameObjects, scripts and assets in the Unity Editor. Add the MCP for Unity package "
+                           "to the project and start its server (Window → MCP for Unity).",
+            "requirements": "Unity with the MCP for Unity package", "docs": "https://github.com/CoplayDev/unity-mcp",
+            "Fields": [_url_field("http://127.0.0.1:8080/mcp")],
+            "config": lambda v: _http(v.get("url") or "http://127.0.0.1:8080/mcp"),
+        },
+        {
+            "id": "freecad", "name": "FreeCAD", "vendor": "freecad-mcp", "category": "3D & games",
+            "description": "Create and edit CAD models and run Python in FreeCAD. Install the FreeCAD MCP add-on first.",
+            "requirements": "uv (uvx); FreeCAD with the MCP add-on", "docs": "https://github.com/neka-nat/freecad-mcp",
+            "Fields": [], "config": lambda v: {"command": "uvx", "args": ["freecad-mcp"]},
+        },
+        {
+            "id": "ableton", "name": "Ableton Live", "vendor": "ableton-mcp (ahujasid)", "category": "Creative",
+            "description": "Tracks, clips, devices and playback in Ableton Live. Install its Remote Script first.",
+            "requirements": "uv (uvx); Ableton Live with the AbletonMCP Remote Script",
+            "docs": "https://github.com/ahujasid/ableton-mcp",
+            "Fields": [], "config": lambda v: {"command": "uvx", "args": ["ableton-mcp"]},
+        },
+        {
+            "id": "figma", "name": "Figma (Dev Mode)", "vendor": "Figma", "category": "Creative",
+            "description": "Design context, variables and code for the selected frame. Turn on the Dev Mode MCP server "
+                           "in the Figma desktop app (Preferences).",
+            "requirements": "Figma desktop app", "docs": "https://help.figma.com/hc/en-us/articles/32132100833559",
+            "Fields": [_url_field("http://127.0.0.1:3845/mcp")],
+            "config": lambda v: _http(v.get("url") or "http://127.0.0.1:3845/mcp"),
+        },
+        {
+            "id": "x64dbg", "name": "x64dbg", "vendor": "x64dbg MCP plugin", "category": "Reverse engineering",
+            "description": "Debugger control: breakpoints, registers, memory, disassembly, stack and modules. Load the MCP "
+                           "plugin in x64dbg and start its HTTP server (Plugins → MCP).",
+            "requirements": "x64dbg with an MCP server plugin", "docs": "https://x64dbg.com",
+            "Fields": [_url_field("http://127.0.0.1:3000/mcp"),
+                       {"key": "token", "label": "Auth token (only if enabled in the plugin)", "type": "password",
+                        "required": False}],
+            "config": lambda v: _http(v.get("url") or "http://127.0.0.1:3000/mcp", v.get("token") or ""),
+        },
+        {
+            "id": "ghidra", "name": "Ghidra", "vendor": "GhidraMCP bridge", "category": "Reverse engineering",
+            "description": "Decompile functions, rename symbols and list imports/exports in Ghidra. Install the GhidraMCP "
+                           "plugin in Ghidra and the bridge command on this computer.",
+            "requirements": "Ghidra with the GhidraMCP plugin; its Python bridge", "docs": "https://github.com/LaurieWired/GhidraMCP",
+            "Fields": [{"key": "command", "label": "Bridge command", "type": "text", "default": "bridge-mcp-ghidra"},
+                       _url_field("http://127.0.0.1:8080/", "Ghidra plugin URL")],
+            "config": lambda v: {"command": v.get("command") or "bridge-mcp-ghidra",
+                                 "args": ["--ghidra-server", v.get("url") or "http://127.0.0.1:8080/"]},
+        },
+        {
+            "id": "ida", "name": "IDA Pro", "vendor": "ida-pro-mcp (mrexodia)", "category": "Reverse engineering",
+            "description": "Decompilation, cross-references, renaming and comments in IDA Pro. Run 'ida-pro-mcp --install' "
+                           "once, then start the plugin in IDA (Edit → Plugins → MCP).",
+            "requirements": "uv (uvx); IDA Pro 8.3+ with the plugin", "docs": "https://github.com/mrexodia/ida-pro-mcp",
+            "Fields": [], "config": lambda v: {"command": "uvx", "args": ["ida-pro-mcp"]},
+        },
+        {
+            "id": "windows", "name": "Windows desktop", "vendor": "Windows-MCP (CursorTouch)", "category": "Desktop & system",
+            "description": "Open apps, click, type, read the screen and use the clipboard on this Windows PC. "
+                           "Powerful: keep the permission mode on Ask.",
+            "requirements": "uv (uvx); Windows 10/11", "docs": "https://github.com/CursorTouch/Windows-MCP",
+            "Fields": [], "config": lambda v: {"command": "uvx", "args": ["windows-mcp"]},
+        },
+        {
+            "id": "excel", "name": "Excel", "vendor": "excel-mcp-server (negokaz)", "category": "Desktop & system",
+            "description": "Read and write Excel workbooks: sheets, ranges, formulas and formatting.",
+            "requirements": "Node.js (npx)", "docs": "https://github.com/negokaz/excel-mcp-server",
+            "Fields": [], "config": lambda v: {"command": "npx", "args": ["-y", "@negokaz/excel-mcp-server"]},
+        },
+        {
+            "id": "obsidian", "name": "Obsidian", "vendor": "mcp-obsidian", "category": "Notes & docs",
+            "description": "Search, read and edit notes in an Obsidian vault through the Local REST API community plugin.",
+            "requirements": "uv (uvx); Obsidian with the Local REST API plugin",
+            "docs": "https://github.com/MarkusPfundstein/mcp-obsidian",
+            "Fields": [{"key": "api_key", "label": "Local REST API key", "type": "password", "required": True},
+                       {"key": "host", "label": "Host", "type": "text", "default": "127.0.0.1"}],
+            "config": lambda v: {"command": "uvx", "args": ["mcp-obsidian"],
+                                 "env": {"OBSIDIAN_API_KEY": v.get("api_key") or "${OBSIDIAN_API_KEY}",
+                                         "OBSIDIAN_HOST": v.get("host") or "127.0.0.1"}},
+        },
+        {
+            "id": "notion", "name": "Notion", "vendor": "Notion", "category": "Notes & docs",
+            "description": "Search, read and update Notion pages and databases shared with your integration.",
+            "requirements": "Node.js (npx); a Notion integration token", "docs": "https://github.com/makenotion/notion-mcp-server",
+            "Fields": [{"key": "token", "label": "Notion integration token", "type": "password", "required": True}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "@notionhq/notion-mcp-server"],
+                                 "env": {"NOTION_TOKEN": v.get("token") or "${NOTION_TOKEN}"}},
+        },
+        {
+            "id": "atlassian", "name": "Jira & Confluence", "vendor": "mcp-atlassian", "category": "Notes & docs",
+            "description": "Issues, sprints and pages in Jira and Confluence (Cloud or Server).",
+            "requirements": "uv (uvx); an Atlassian API token", "docs": "https://github.com/sooperset/mcp-atlassian",
+            "Fields": [{"key": "site", "label": "Site URL (https://you.atlassian.net)", "type": "text", "required": True},
+                       {"key": "email", "label": "Account email", "type": "text", "required": True},
+                       {"key": "token", "label": "API token", "type": "password", "required": True}],
+            "config": lambda v: {"command": "uvx", "args": ["mcp-atlassian"], "env": {
+                "JIRA_URL": v.get("site") or "", "JIRA_USERNAME": v.get("email") or "",
+                "JIRA_API_TOKEN": v.get("token") or "${JIRA_API_TOKEN}",
+                "CONFLUENCE_URL": (v.get("site") or "").rstrip("/") + "/wiki" if v.get("site") else "",
+                "CONFLUENCE_USERNAME": v.get("email") or "",
+                "CONFLUENCE_API_TOKEN": v.get("token") or "${JIRA_API_TOKEN}"}},
+        },
+        {
+            "id": "chrome_devtools", "name": "Chrome DevTools", "vendor": "Google Chrome", "category": "Web & dev",
+            "description": "Drive Chrome with DevTools: navigation, console, network requests and performance traces.",
+            "requirements": "Node.js (npx); Google Chrome", "docs": "https://github.com/ChromeDevTools/chrome-devtools-mcp",
+            "Fields": [], "config": lambda v: {"command": "npx", "args": ["-y", "chrome-devtools-mcp@latest"]},
+        },
+        {
+            "id": "context7", "name": "Context7 docs", "vendor": "Upstash", "category": "Web & dev",
+            "description": "Up-to-date library documentation and code examples for the model.",
+            "requirements": "Node.js (npx)", "docs": "https://github.com/upstash/context7",
+            "Fields": [], "config": lambda v: {"command": "npx", "args": ["-y", "@upstash/context7-mcp"]},
+        },
+        {
+            "id": "brave_search", "name": "Brave Search", "vendor": "Brave", "category": "Web & dev",
+            "description": "Web, news and image search through the Brave Search API.",
+            "requirements": "Node.js (npx); a Brave Search API key", "docs": "https://github.com/brave/brave-search-mcp-server",
+            "Fields": [{"key": "api_key", "label": "Brave Search API key", "type": "password", "required": True}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "@brave/brave-search-mcp-server"],
+                                 "env": {"BRAVE_API_KEY": v.get("api_key") or "${BRAVE_API_KEY}"}},
+        },
+        {
+            "id": "postgres", "name": "PostgreSQL", "vendor": "Model Context Protocol", "category": "Data",
+            "description": "Read-only SQL queries and schema inspection on a PostgreSQL database.",
+            "requirements": "Node.js (npx)", "docs": "https://www.npmjs.com/package/@modelcontextprotocol/server-postgres",
+            "Fields": [{"key": "dsn", "label": "Connection URL", "type": "password", "required": True,
+                        "help": "postgresql://user:password@localhost:5432/db"}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-postgres", "${POSTGRES_URL}"],
+                                 "env": {"POSTGRES_URL": v.get("dsn") or ""}},
+        },
+        {
+            "id": "sqlite", "name": "SQLite", "vendor": "Model Context Protocol", "category": "Data",
+            "description": "Query and change a local SQLite database file.",
+            "requirements": "uv (uvx)", "docs": "https://pypi.org/project/mcp-server-sqlite/",
+            "Fields": [{"key": "path", "label": "Database file", "type": "text", "default": str(Path(ws) / "data.db")}],
+            "config": lambda v: {"command": "uvx", "args": ["mcp-server-sqlite", "--db-path",
+                                                            v.get("path") or str(Path(ws) / "data.db")]},
+        },
+        {
+            "id": "supabase", "name": "Supabase", "vendor": "Supabase", "category": "Data",
+            "description": "Tables, SQL, migrations and logs of your Supabase projects. Read-only by default.",
+            "requirements": "Node.js (npx); a Supabase personal access token",
+            "docs": "https://github.com/supabase-community/supabase-mcp",
+            "Fields": [{"key": "token", "label": "Personal access token", "type": "password", "required": True},
+                       {"key": "read_only", "label": "Read-only (recommended)", "type": "checkbox", "default": True}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "@supabase/mcp-server-supabase@latest",
+                                                            *(["--read-only"] if v.get("read_only", True) else [])],
+                                 "env": {"SUPABASE_ACCESS_TOKEN": v.get("token") or "${SUPABASE_ACCESS_TOKEN}"}},
+        },
+        {
+            "id": "stripe", "name": "Stripe", "vendor": "Stripe", "category": "Data",
+            "description": "Customers, payments, invoices and products in your Stripe account. Use a restricted or test key.",
+            "requirements": "Node.js (npx); a Stripe secret key", "docs": "https://github.com/stripe/agent-toolkit",
+            "Fields": [{"key": "api_key", "label": "Stripe secret key (sk_test_… recommended)", "type": "password",
+                        "required": True}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "@stripe/mcp", "--tools=all",
+                                                            "--api-key=${STRIPE_SECRET_KEY}"],
+                                 "env": {"STRIPE_SECRET_KEY": v.get("api_key") or ""}},
+        },
+        {
+            "id": "home_assistant", "name": "Home Assistant", "vendor": "Home Assistant", "category": "Desktop & system",
+            "description": "Lights, sensors and automations through Home Assistant's built-in MCP Server integration.",
+            "requirements": "Home Assistant 2025.2+ with the MCP Server integration; a long-lived access token",
+            "docs": "https://www.home-assistant.io/integrations/mcp_server/",
+            "Fields": [_url_field("http://homeassistant.local:8123/api/mcp"),
+                       {"key": "token", "label": "Long-lived access token", "type": "password", "required": True}],
+            "config": lambda v: _http(v.get("url") or "http://homeassistant.local:8123/api/mcp", v.get("token") or ""),
+        },
     ]
 
 
@@ -285,6 +526,9 @@ def _public_preset(preset: Dict[str, Any], installed: bool) -> Dict[str, Any]:
         "id": preset["id"], "name": preset["name"], "vendor": preset.get("vendor", ""),
         "description": preset.get("description", ""), "requirements": preset.get("requirements", ""),
         "docs": preset.get("docs", ""), "Fields": preset.get("Fields", []), "installed": bool(installed),
+        "category": preset.get("category", "Developer"),
+        "detectable": preset["id"] in APP_LOCATIONS,
+        "found": detect_app(preset["id"]) if preset["id"] in APP_LOCATIONS else "",
     }
 
 
@@ -349,7 +593,7 @@ class ConnectorManager:
             "servers": summaries,
             "presets": [_public_preset(p, p["id"] in installed_ids or p["id"] in servers)
                         for p in official_presets(workspace)],
-            "transports": {"stdio": True, "http": True},
+            "transports": {"stdio": True, "http": True, "sse": True},
         }
 
     def _summary(self, server: Dict[str, Any]) -> Dict[str, Any]:
@@ -397,7 +641,7 @@ class ConnectorManager:
             raise KeyError(f"Connector not found: {name}")
         if not server["enabled"]:
             raise ValueError("Connector is disabled in mcp.json")
-        if server["transport"] == "http":
+        if server["transport"] in ("http", "sse"):
             if not server.get("url"):
                 raise ValueError("HTTP connector has no url")
             with self._lock:
@@ -406,9 +650,10 @@ class ConnectorManager:
                         and self._signatures.get(name) == self._signature(server):
                     return self._summary(server)
                 self.disconnect(name)
-                from arena.tools.mcp import McpHttpClient
-                client = McpHttpClient(expand_env_value(server["url"]),
-                                       {k: expand_env_value(v) for k, v in (server.get("headers") or {}).items()})
+                from arena.tools.mcp import McpHttpClient, McpSseClient
+                cls = McpSseClient if server["transport"] == "sse" else McpHttpClient
+                client = cls(expand_env_value(server["url"]),
+                             {k: expand_env_value(v) for k, v in (server.get("headers") or {}).items()})
                 if client.start(timeout=timeout):
                     self._clients[name] = client
                     self._signatures[name] = self._signature(server)
@@ -424,9 +669,13 @@ class ConnectorManager:
                     and self._signatures.get(name) == self._signature(server):
                 return self._summary(server)
             self.disconnect(name)
-            command = [expand_env_value(server["command"]), *[expand_env_value(arg) for arg in server.get("args", [])]]
+            env = expand_env(server.get("env"))
+            # ${VAR} in args may name the entry's own env (keeps keys out of the visible command line).
+            lookup = {**os.environ, **env}
+            command = [expand_env_value(server["command"], lookup),
+                       *[expand_env_value(arg, lookup) for arg in server.get("args", [])]]
             cwd = expand_env_value(server["cwd"]) if server.get("cwd") else str(self._workspace_provider())
-            client = McpStdioClient(command=command, env=expand_env(server.get("env")), cwd=cwd)
+            client = McpStdioClient(command=command, env=env, cwd=cwd)
             ok = client.start(timeout=timeout)
             if ok:
                 self._clients[name] = client
@@ -486,8 +735,16 @@ class ConnectorManager:
 
     def add_cli(self, name: str, command_line: str, env: Optional[Dict[str, Any]] = None,
                 cwd: Optional[str] = None, description: str = "") -> Dict[str, Any]:
+        if re.match(r"^https?://\S+$", command_line.strip(), re.I):
+            # A URL is a remote/local HTTP MCP server; the env lines become its HTTP headers.
+            entry: Dict[str, Any] = {"url": command_line.strip()}
+            if env:
+                entry["headers"] = {str(k): str(v) for k, v in env.items()}
+            if description:
+                entry["description"] = description
+            return self.add_entry(name, entry, overwrite=False)
         command, args = parse_cli_command(command_line)
-        entry: Dict[str, Any] = {"command": command, "args": args}
+        entry = {"command": command, "args": args}
         if env:
             entry["env"] = {str(k): str(v) for k, v in env.items()}
         if cwd:
@@ -506,7 +763,7 @@ class ConnectorManager:
         except ValueError:
             return {}
         for server in servers.values():
-            if server.get("enabled") and server.get("transport") in ("stdio", "http"):
+            if server.get("enabled") and server.get("transport") in ("stdio", "http", "sse"):
                 try:
                     self.connect(server["name"], timeout=timeout)
                 except Exception:

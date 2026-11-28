@@ -228,6 +228,13 @@ def _api_chat_impl():
     message = (data.get("message") or "").strip()
     if not message:
         return jsonify({"error": "Empty message"}), 400
+    if _byok_request(data, data.get("chat_id")):
+        # Your own API key: never reaches arena.ai and needs no Arena sign-in.
+        return _byok_chat(data)
+    if _own_mode():
+        return jsonify({"error": "Arena Desktop is set to use your own API keys, so Arena.ai is off. Pick one of "
+                                 "your provider models, or switch to Arena.ai in Settings → AI providers.",
+                        "code": "mode_own"}), 400
     client = get_client()
     if not _signed_in_somewhere(client):
         return jsonify({"error": "Not signed in. Press Sign in first.", "code": "auth"}), 401

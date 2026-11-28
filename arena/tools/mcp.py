@@ -15,6 +15,26 @@ from pathlib import Path
 
 from arena.tools.base import BaseTool
 
+PROTOCOL_VERSION = "2025-06-18"  # newest MCP revision this client speaks
+
+
+def _utf8_lines(resp):
+    """Event-stream lines as they arrive, decoded as UTF-8.  requests' iter_lines
+    waits for 512 bytes (or EOF) before yielding and guesses Latin-1 for text/*."""
+    raw = resp.raw
+    if getattr(raw, "chunked", False) or resp.headers.get("Content-Encoding") or not hasattr(raw, "read1"):
+        chunks = resp.iter_content(chunk_size=None)  # one piece per HTTP chunk, gzip decoded
+    else:
+        chunks = iter(lambda: raw.read1(65536), b"")  # endless plain stream: whatever has arrived
+    buf = b""
+    for chunk in chunks:
+        buf += chunk
+        while b"\n" in buf:
+            line, buf = buf.split(b"\n", 1)
+            yield line.rstrip(b"\r").decode("utf-8", "replace")
+    if buf:
+        yield buf.decode("utf-8", "replace")
+
 
 class McpStdioClient:
     """Lightweight STDIO client for MCP servers implementing JSON-RPC 2.0."""
@@ -262,7 +282,25 @@ class McpHttpClient(McpStdioClient):
         self.url = str(url)
         self.headers = {str(k): str(v) for k, v in (headers or {}).items()}
         self.session_id: Optional[str] = None
+        self.protocol_version: Optional[str] = None
         self._http = None
+
+    def _initialize(self, timeout: float) -> None:
+        """MCP handshake: offer the newest revision we speak; the server
+        answers with the one it uses (older servers say 2024-11-05)."""
+        self.session_id = self.protocol_version = None
+        init_res = self.send_request("initialize", {
+            "protocolVersion": PROTOCOL_VERSION, "capabilities": {},
+            "clientInfo": {"name": "arena-desktop", "version": "1.7.0"}}, timeout=timeout)
+        if not init_res or "error" in init_res:
+            raise RuntimeError("MCP initialize failed: "
+                               f"{(init_res or {}).get('error') or self.last_error or 'no answer from ' + self.url}")
+        self.protocol_version = str(init_res.get("protocolVersion") or "2024-11-05")
+        self.server_info = init_res.get("serverInfo") if isinstance(init_res.get("serverInfo"), dict) else {}
+        self.send_notification("notifications/initialized", {})
+
+    def _open(self, timeout: float) -> None:
+        """Transport setup before the handshake (the legacy SSE client opens its stream here)."""
 
     def start(self, timeout: float = 30.0) -> bool:
         import requests
@@ -272,13 +310,8 @@ class McpHttpClient(McpStdioClient):
         self._running = True
         self.process = _HttpAlive(self)
         try:
-            init_res = self.send_request("initialize", {
-                "protocolVersion": "2024-11-05", "capabilities": {},
-                "clientInfo": {"name": "arena-personal", "version": "1.0.0"}}, timeout=timeout)
-            if not init_res or "error" in init_res:
-                raise RuntimeError(f"MCP initialize failed: {(init_res or {}).get('error') or 'no answer from ' + self.url}")
-            self.server_info = init_res.get("serverInfo") if isinstance(init_res.get("serverInfo"), dict) else {}
-            self.send_notification("notifications/initialized", {})
+            self._open(timeout)
+            self._initialize(timeout)
             tools: List[Dict[str, Any]] = []
             cursor = None
             for _page in range(20):
@@ -300,13 +333,17 @@ class McpHttpClient(McpStdioClient):
         headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", **self.headers}
         if self.session_id:
             headers["Mcp-Session-Id"] = self.session_id
+        if self.protocol_version:
+            headers["MCP-Protocol-Version"] = self.protocol_version
         resp = self._http.post(self.url, data=json.dumps(payload), headers=headers, timeout=timeout, stream=True)
         sid = resp.headers.get("Mcp-Session-Id")
         if sid:
             self.session_id = sid
         return resp
 
-    def send_request(self, method: str, params: Dict[str, Any], timeout: float = 15.0) -> Optional[Dict[str, Any]]:
+    def send_request(self, method: str, params: Dict[str, Any], timeout: float = 15.0,
+                     _retry: bool = True) -> Optional[Dict[str, Any]]:
+        expired = False
         with self._io_lock:
             with self._lock:
                 self._req_id += 1
@@ -317,19 +354,33 @@ class McpHttpClient(McpStdioClient):
                 self.last_error = f"{type(e).__name__}: {e}"
                 return None
             try:
-                if resp.status_code >= 400:
+                if resp.status_code == 404 and self.session_id and method != "initialize":
+                    expired, message = True, None
+                elif resp.status_code >= 400:
                     self.last_error = f"HTTP {resp.status_code} from {self.url}"
                     return None
-                message = self._read_message(resp, req_id)
+                else:
+                    message = self._read_message(resp, req_id)
             finally:
                 resp.close()
-            if not message:
+        if expired:
+            # The server dropped our session (it restarted or timed out): open a new one, once.
+            self.last_error = f"HTTP 404 from {self.url} (MCP session expired)"
+            if not _retry:
                 return None
-            if "result" in message:
-                return message["result"]
-            if "error" in message:
-                return {"error": message["error"]}
-            return message
+            try:
+                self._initialize(timeout)
+            except Exception as e:  # noqa: BLE001
+                self.last_error = f"{type(e).__name__}: {e}"
+                return None
+            return self.send_request(method, params, timeout, _retry=False)
+        if not message:
+            return None
+        if "result" in message:
+            return message["result"]
+        if "error" in message:
+            return {"error": message["error"]}
+        return message
 
     @staticmethod
     def _read_message(resp, req_id: int) -> Optional[Dict[str, Any]]:
@@ -341,7 +392,7 @@ class McpHttpClient(McpStdioClient):
                 return None
             items = data if isinstance(data, list) else [data]
             return next((m for m in items if isinstance(m, dict) and m.get("id") == req_id), None)
-        for raw in resp.iter_lines(decode_unicode=True):
+        for raw in _utf8_lines(resp):
             if raw and raw.startswith("data:"):
                 try:
                     msg = json.loads(raw[5:].strip())
@@ -364,6 +415,127 @@ class McpHttpClient(McpStdioClient):
                 self._http.close()
         except Exception:  # noqa: BLE001
             pass
+
+
+class McpSseClient(McpHttpClient):
+    """Legacy HTTP+SSE transport (MCP 2024-11-05), still used by many servers:
+    GET <url> opens an event stream whose first "endpoint" event names the URL
+    to POST JSON-RPC to; the replies arrive on that stream."""
+
+    def __init__(self, url: str, headers: Optional[Dict[str, str]] = None):
+        super().__init__(url, headers)
+        self.post_url: Optional[str] = None
+        self._replies: Dict[Any, Dict[str, Any]] = {}
+        self._cond = threading.Condition()
+        self._stream = None
+
+    def _open(self, timeout: float) -> None:
+        resp = self._http.get(self.url, headers={"Accept": "text/event-stream", **self.headers},
+                              stream=True, timeout=(timeout, None))
+        if resp.status_code >= 400:
+            resp.close()
+            raise RuntimeError(f"HTTP {resp.status_code} from {self.url}")
+        self._stream = resp
+        threading.Thread(target=self._listen, args=(resp,), daemon=True).start()
+        with self._cond:
+            self._cond.wait_for(lambda: self.post_url or not self._running, timeout)
+        if not self.post_url:
+            raise RuntimeError(f"{self.url} sent no endpoint event (not a legacy SSE MCP server?)")
+
+    def _listen(self, resp) -> None:
+        from urllib.parse import urljoin
+
+        event, data = "message", []
+        try:
+            for raw in _utf8_lines(resp):
+                if raw is None:
+                    continue
+                if raw == "":
+                    payload, name = "\n".join(data), event
+                    event, data = "message", []
+                    if name == "endpoint" and payload.strip():
+                        with self._cond:
+                            self.post_url = urljoin(self.url, payload.strip())
+                            self._cond.notify_all()
+                    elif payload:
+                        self._deliver(payload)
+                    continue
+                if raw.startswith(":"):
+                    continue
+                field, _, value = raw.partition(":")
+                value = value[1:] if value.startswith(" ") else value
+                if field == "event":
+                    event = value
+                elif field == "data":
+                    data.append(value)
+        except Exception as e:  # noqa: BLE001 - closed by stop() or by the server
+            if self._running:
+                self.last_error = f"SSE stream ended: {type(e).__name__}"
+        finally:
+            with self._cond:
+                self._running = False
+                self._cond.notify_all()
+
+    def _deliver(self, payload: str) -> None:
+        try:
+            msg = json.loads(payload)
+        except ValueError:
+            return
+        for item in msg if isinstance(msg, list) else [msg]:
+            if isinstance(item, dict) and "id" in item and ("result" in item or "error" in item):
+                with self._cond:
+                    self._replies[item["id"]] = item
+                    self._cond.notify_all()
+
+    def _post_json(self, payload: Dict[str, Any], timeout: float):
+        return self._http.post(self.post_url, data=json.dumps(payload),
+                               headers={"Content-Type": "application/json", **self.headers}, timeout=timeout)
+
+    def send_request(self, method: str, params: Dict[str, Any], timeout: float = 15.0,
+                     _retry: bool = True) -> Optional[Dict[str, Any]]:
+        with self._io_lock:
+            with self._lock:
+                self._req_id += 1
+                req_id = self._req_id
+            try:
+                resp = self._post_json({"jsonrpc": "2.0", "id": req_id, "method": method, "params": params}, timeout)
+            except Exception as e:  # noqa: BLE001
+                self.last_error = f"{type(e).__name__}: {e}"
+                return None
+            if resp.status_code >= 400:
+                self.last_error = f"HTTP {resp.status_code} from {self.post_url}"
+                return None
+            if "json" in (resp.headers.get("Content-Type") or ""):
+                self._deliver(resp.text)  # some servers also answer in the POST body
+            with self._cond:
+                self._cond.wait_for(lambda: req_id in self._replies or not self._running, timeout)
+                message = self._replies.pop(req_id, None)
+        if not message:
+            self.last_error = self.last_error or f"No reply from {self.url} within {timeout:.0f}s"
+            return None
+        return message["result"] if "result" in message else {"error": message.get("error")}
+
+    def send_notification(self, method: str, params: Dict[str, Any]) -> None:
+        try:
+            self._post_json({"jsonrpc": "2.0", "method": method, "params": params}, 10).close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def stop(self) -> None:
+        self._running = False
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            # The listener thread is blocked reading this socket; shut it down
+            # first, or close() waits forever for the reader's lock.
+            try:
+                import socket
+                sock = getattr(getattr(stream.raw, "_connection", None), "sock", None)
+                if sock is not None:
+                    sock.shutdown(socket.SHUT_RDWR)
+            except Exception:  # noqa: BLE001
+                pass
+            threading.Thread(target=stream.close, daemon=True).start()
+        super().stop()
 
 
 class McpToolWrapper(BaseTool):

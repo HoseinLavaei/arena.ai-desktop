@@ -238,7 +238,7 @@
       state.gateway = status.gateway || null;
       syncGatewayChip();
       maybeGatewaySetupPrompt();
-      if (!status.authenticated) {
+      if (!status.authenticated && !ownMode()) {
         state.modelAId = null;
         state.modelBId = null;
       }
@@ -449,9 +449,16 @@
     updateComposerState();
     const promise = (async () => {
       try {
-        const raw = await API.getModels(modality, mode, force);
+        // Signed out: only the user's own provider models (Arena's catalog needs an account).
+        // Own-key mode never asks Arena; signed out there is no Arena catalog either.
+        const signedOut = ownMode() || (state.status && !state.authenticated && !state.demo);
+        // Always await: the finally block below reads `promise`, which only exists after the first await.
+        const raw = await (signedOut ? Promise.resolve([]) : API.getModels(modality, mode, force)).catch((error) => {
+          if (!byokPickerModels(mode, modality).length) throw error;
+          return [];
+        });
         if (requestId !== state.modelsRequest) return;
-        state.models = modelArray(raw);
+        state.models = modelArray(raw).concat(byokPickerModels(mode, modality));
         state.modelsMode = mode;
         state.modelsModality = modality;
         state.modelsError = null;

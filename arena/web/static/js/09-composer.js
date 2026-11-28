@@ -341,7 +341,7 @@
     const busy = state.generating;
     const transitions = state.pendingChanges > 0;
     const noServer = Boolean(state.serverError) || state.networkOffline;
-    const noAuth = state.status && state.authenticated === false;
+    const noAuth = state.status && state.authenticated === false && !ownMode();
     let disabledReason = '';
     const rateLimitLeft = Math.max(0, Math.ceil((state.rateLimitUntil - Date.now()) / 1000));
     if (busy) disabledReason = "Wait for the current generation to complete";
@@ -353,7 +353,7 @@
     else if (!isValidSelection(state.mode, state.modality)) disabledReason = selectionIssue(state.mode, state.modality);
     else if (attachmentsBusy()) disabledReason = "Uploading files…";
     else if (attachmentsFailed()) disabledReason = "Remove the failed file to send";
-    else if (noAuth) disabledReason = "First, log in in a separate window or using cookies";
+    else if (noAuth) disabledReason = "Log in, or pick one of your own API-key models in Direct mode";
     else if (!text) disabledReason = "Enter a message";
     else if (!requiredModelsReady()) disabledReason = state.modelsLoading ? "Loading models"
       : state.modelsError ? "Models unavailable"
@@ -1086,6 +1086,10 @@
 
   async function changeMode(nextMode) {
     if (!VALID_MODES.includes(nextMode) || nextMode === state.mode) return true;
+    if (ownMode() && nextMode !== 'direct') {
+      toast('Your own API keys chat in Direct mode. For Battle, Side by Side, Agent or Code, switch to Arena.ai in Settings → AI providers.', 'info', 'Own API keys');
+      return false;
+    }
     if (state.generating) {
       toast('Stop the current generation first.', 'warning', 'Mode not changed');
       return false;
@@ -1252,6 +1256,7 @@
     noteRecentModel(modelId);
     updateComposerState();
     renderChatHead();
+    renderUsageBar();
     announce(`Model ${lane.toUpperCase()}: ${model.name}`);
     return true;
   }

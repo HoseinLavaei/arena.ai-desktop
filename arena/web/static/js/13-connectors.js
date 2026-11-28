@@ -997,7 +997,7 @@
       const toolsLabel = tools.length
         ? `${tools.slice(0, 6).map((tool) => tool.name).filter(Boolean).join(', ')}${tools.length > 6 ? ` and also ${tools.length - 6}` : ''}`
         : '';
-      const unsupported = server.status === 'unsupported' || server.transport === 'http';
+      const unsupported = server.status === 'unsupported';
       const card = el('article', {
         class: `connector-card${isConnected ? ' is-connected' : ''}${server.status === 'error' || server.error ? ' is-error' : ''}${!server.enabled ? ' is-disabled' : ''}`
       },
@@ -1010,7 +1010,7 @@
         server.description ? el('p', { class: 'connector-desc', text: server.description }) : null,
         server.command_display ? el('div', { class: 'connector-command', title: server.command_display, text: server.command_display }) : null,
         toolsLabel ? el('div', { class: 'connector-tools', title: tools.map((tool) => tool.name).join(', '), text: `Tools: ${toolsLabel}` }) : null,
-        unsupported ? el('p', { class: 'connector-error', text: "Remote HTTP/SSE MCP is not supported by this version yet. Add the same server as a local STDIO CLI command." }) : null,
+        unsupported ? el('p', { class: 'connector-error', text: "This connector type is not supported. Use a local command (STDIO) or an http:// MCP URL." }) : null,
         server.error ? el('p', { class: 'connector-error', text: String(server.error) }) : null
       );
       const actions = el('div', { class: 'connector-actions' });
@@ -1183,6 +1183,10 @@
           el('div', { class: 'connector-preset-title', text: `${preset.name}${preset.vendor ? ` · ${preset.vendor}` : ''}` }),
           el('p', { class: 'connector-preset-desc', text: preset.description || '' }),
           preset.requirements ? el('p', { class: 'connector-preset-desc', text: `Required: ${preset.requirements}` }) : null,
+          preset.detectable ? el('p', {
+            class: `connector-preset-desc preset-found${preset.found ? ' is-found' : ''}`,
+            text: preset.found ? `✓ Found on this computer: ${preset.found}` : 'Not found in the usual install folders. Install it first (or it may live elsewhere; the connector still works once its add-on runs).'
+          }) : null,
           docs ? el('a', { href: docs, target: '_blank', rel: 'noopener noreferrer', text: "Documentation" }) : null
         );
         const button = el('button', {
@@ -1310,7 +1314,7 @@
 
   function openCliConnectorModal() {
     const nameInput = el('input', { class: 'input mono', type: 'text', placeholder: 'my-server', autocomplete: 'off', spellcheck: 'false' });
-    const commandInput = el('textarea', { class: 'input mono', rows: '3', placeholder: 'npx -y @modelcontextprotocol/server-filesystem C:\\Projects', spellcheck: 'false' });
+    const commandInput = el('textarea', { class: 'input mono', rows: '3', placeholder: 'npx -y @modelcontextprotocol/server-filesystem C:\\Projects\n…or the URL of an HTTP MCP server, e.g. http://127.0.0.1:3000/mcp', spellcheck: 'false' });
     const cwdInput = el('input', { class: 'input mono', type: 'text', placeholder: "Optional — default Workspace", autocomplete: 'off', spellcheck: 'false' });
     const envInput = el('textarea', { class: 'input mono', rows: '4', placeholder: 'API_KEY=${MY_API_KEY}\nDEBUG=0', spellcheck: 'false' });
     const descInput = el('input', { class: 'input', type: 'text', placeholder: "What this server does (optional)", autocomplete: 'off' });
@@ -1331,7 +1335,7 @@
     );
     mountModal({
       title: "Add MCP via CLI",
-      subtitle: "Local STDIO server in ~/.arena-personal/mcp.json",
+      subtitle: "A local command (STDIO) or an HTTP MCP URL, saved in ~/.arena-personal/mcp.json. For a URL, environment lines are sent as HTTP headers.",
       size: 'large',
       content: wrap,
       actions: [

@@ -2971,7 +2971,7 @@ You can start with a more structured option: one script, short captions, and a c
       state.gateway = status.gateway || null;
       syncGatewayChip();
       maybeGatewaySetupPrompt();
-      if (!status.authenticated) {
+      if (!status.authenticated && !ownMode()) {
         state.modelAId = null;
         state.modelBId = null;
       }
@@ -3182,9 +3182,16 @@ You can start with a more structured option: one script, short captions, and a c
     updateComposerState();
     const promise = (async () => {
       try {
-        const raw = await API.getModels(modality, mode, force);
+        // Signed out: only the user's own provider models (Arena's catalog needs an account).
+        // Own-key mode never asks Arena; signed out there is no Arena catalog either.
+        const signedOut = ownMode() || (state.status && !state.authenticated && !state.demo);
+        // Always await: the finally block below reads `promise`, which only exists after the first await.
+        const raw = await (signedOut ? Promise.resolve([]) : API.getModels(modality, mode, force)).catch((error) => {
+          if (!byokPickerModels(mode, modality).length) throw error;
+          return [];
+        });
         if (requestId !== state.modelsRequest) return;
-        state.models = modelArray(raw);
+        state.models = modelArray(raw).concat(byokPickerModels(mode, modality));
         state.modelsMode = mode;
         state.modelsModality = modality;
         state.modelsError = null;
@@ -5349,7 +5356,8 @@ You can start with a more structured option: one script, short captions, and a c
   function renderUsageBar() {
     if (!els.usageBarWrap || !els.usageBarFill || !els.usageBarLabel) return;
     const p = state.pulse;
-    if (!p || state.demo) {
+    // Own-API-key chats do not use Arena's daily balance; the provider bills them.
+    if (!p || state.demo || ownMode()) {
       els.usageBarWrap.hidden = true;
       return;
     }
@@ -5877,7 +5885,7 @@ You can start with a more structured option: one script, short captions, and a c
     const busy = state.generating;
     const transitions = state.pendingChanges > 0;
     const noServer = Boolean(state.serverError) || state.networkOffline;
-    const noAuth = state.status && state.authenticated === false;
+    const noAuth = state.status && state.authenticated === false && !ownMode();
     let disabledReason = '';
     const rateLimitLeft = Math.max(0, Math.ceil((state.rateLimitUntil - Date.now()) / 1000));
     if (busy) disabledReason = "Wait for the current generation to complete";
@@ -5889,7 +5897,7 @@ You can start with a more structured option: one script, short captions, and a c
     else if (!isValidSelection(state.mode, state.modality)) disabledReason = selectionIssue(state.mode, state.modality);
     else if (attachmentsBusy()) disabledReason = "Uploading files…";
     else if (attachmentsFailed()) disabledReason = "Remove the failed file to send";
-    else if (noAuth) disabledReason = "First, log in in a separate window or using cookies";
+    else if (noAuth) disabledReason = "Log in, or pick one of your own API-key models in Direct mode";
     else if (!text) disabledReason = "Enter a message";
     else if (!requiredModelsReady()) disabledReason = state.modelsLoading ? "Loading models"
       : state.modelsError ? "Models unavailable"
@@ -6622,6 +6630,10 @@ You can start with a more structured option: one script, short captions, and a c
 
   async function changeMode(nextMode) {
     if (!VALID_MODES.includes(nextMode) || nextMode === state.mode) return true;
+    if (ownMode() && nextMode !== 'direct') {
+      toast('Your own API keys chat in Direct mode. For Battle, Side by Side, Agent or Code, switch to Arena.ai in Settings → AI providers.', 'info', 'Own API keys');
+      return false;
+    }
     if (state.generating) {
       toast('Stop the current generation first.', 'warning', 'Mode not changed');
       return false;
@@ -6788,6 +6800,7 @@ You can start with a more structured option: one script, short captions, and a c
     noteRecentModel(modelId);
     updateComposerState();
     renderChatHead();
+    renderUsageBar();
     announce(`Model ${lane.toUpperCase()}: ${model.name}`);
     return true;
   }
@@ -7836,8 +7849,8 @@ You can start with a more structured option: one script, short captions, and a c
       toast(state.serverError || "No connection to the local server. Request not sent.", 'error', "Server unavailable");
       return;
     }
-    if (state.status && !state.authenticated) {
-      toast("Log in first in a separate window or using cookies.", 'warning', "Not signed in");
+    if (state.status && !state.authenticated && !ownMode()) {
+      toast("Log in first, or switch to your own API keys in Settings → AI providers.", 'warning', "Not signed in");
       openSettings('connection');
       return;
     }
@@ -9303,6 +9316,7 @@ You can start with a more structured option: one script, short captions, and a c
   function openSettings(initialTab = 'connection') {
     const tabDefs = [
       { id: 'connection', label: 'Account', icon: 'user' },
+      { id: 'providers', label: 'AI providers', icon: 'plug' },
       { id: 'permissions', label: 'Permissions', icon: 'shield' },
       { id: 'workspace', label: 'Folder', icon: 'folder' },
       { id: 'memory', label: 'Memory', icon: 'layers' },
@@ -10204,6 +10218,7 @@ You can start with a more structured option: one script, short captions, and a c
 
     function contentFor(tab) {
       if (tab === 'permissions') return renderPermissionsPanel();
+      if (tab === 'providers') return renderProvidersPanel(refreshPanel);
       if (tab === 'workspace') return renderWorkspacePanel();
       if (tab === 'memory') return renderMemoryPanel();
       if (tab === 'automations') return renderAutomationsPanel();
@@ -11274,7 +11289,7 @@ You can start with a more structured option: one script, short captions, and a c
       const toolsLabel = tools.length
         ? `${tools.slice(0, 6).map((tool) => tool.name).filter(Boolean).join(', ')}${tools.length > 6 ? ` and also ${tools.length - 6}` : ''}`
         : '';
-      const unsupported = server.status === 'unsupported' || server.transport === 'http';
+      const unsupported = server.status === 'unsupported';
       const card = el('article', {
         class: `connector-card${isConnected ? ' is-connected' : ''}${server.status === 'error' || server.error ? ' is-error' : ''}${!server.enabled ? ' is-disabled' : ''}`
       },
@@ -11287,7 +11302,7 @@ You can start with a more structured option: one script, short captions, and a c
         server.description ? el('p', { class: 'connector-desc', text: server.description }) : null,
         server.command_display ? el('div', { class: 'connector-command', title: server.command_display, text: server.command_display }) : null,
         toolsLabel ? el('div', { class: 'connector-tools', title: tools.map((tool) => tool.name).join(', '), text: `Tools: ${toolsLabel}` }) : null,
-        unsupported ? el('p', { class: 'connector-error', text: "Remote HTTP/SSE MCP is not supported by this version yet. Add the same server as a local STDIO CLI command." }) : null,
+        unsupported ? el('p', { class: 'connector-error', text: "This connector type is not supported. Use a local command (STDIO) or an http:// MCP URL." }) : null,
         server.error ? el('p', { class: 'connector-error', text: String(server.error) }) : null
       );
       const actions = el('div', { class: 'connector-actions' });
@@ -11460,6 +11475,10 @@ You can start with a more structured option: one script, short captions, and a c
           el('div', { class: 'connector-preset-title', text: `${preset.name}${preset.vendor ? ` · ${preset.vendor}` : ''}` }),
           el('p', { class: 'connector-preset-desc', text: preset.description || '' }),
           preset.requirements ? el('p', { class: 'connector-preset-desc', text: `Required: ${preset.requirements}` }) : null,
+          preset.detectable ? el('p', {
+            class: `connector-preset-desc preset-found${preset.found ? ' is-found' : ''}`,
+            text: preset.found ? `✓ Found on this computer: ${preset.found}` : 'Not found in the usual install folders. Install it first (or it may live elsewhere; the connector still works once its add-on runs).'
+          }) : null,
           docs ? el('a', { href: docs, target: '_blank', rel: 'noopener noreferrer', text: "Documentation" }) : null
         );
         const button = el('button', {
@@ -11587,7 +11606,7 @@ You can start with a more structured option: one script, short captions, and a c
 
   function openCliConnectorModal() {
     const nameInput = el('input', { class: 'input mono', type: 'text', placeholder: 'my-server', autocomplete: 'off', spellcheck: 'false' });
-    const commandInput = el('textarea', { class: 'input mono', rows: '3', placeholder: 'npx -y @modelcontextprotocol/server-filesystem C:\\Projects', spellcheck: 'false' });
+    const commandInput = el('textarea', { class: 'input mono', rows: '3', placeholder: 'npx -y @modelcontextprotocol/server-filesystem C:\\Projects\n…or the URL of an HTTP MCP server, e.g. http://127.0.0.1:3000/mcp', spellcheck: 'false' });
     const cwdInput = el('input', { class: 'input mono', type: 'text', placeholder: "Optional — default Workspace", autocomplete: 'off', spellcheck: 'false' });
     const envInput = el('textarea', { class: 'input mono', rows: '4', placeholder: 'API_KEY=${MY_API_KEY}\nDEBUG=0', spellcheck: 'false' });
     const descInput = el('input', { class: 'input', type: 'text', placeholder: "What this server does (optional)", autocomplete: 'off' });
@@ -11608,7 +11627,7 @@ You can start with a more structured option: one script, short captions, and a c
     );
     mountModal({
       title: "Add MCP via CLI",
-      subtitle: "Local STDIO server in ~/.arena-personal/mcp.json",
+      subtitle: "A local command (STDIO) or an HTTP MCP URL, saved in ~/.arena-personal/mcp.json. For a URL, environment lines are sent as HTTP headers.",
       size: 'large',
       content: wrap,
       actions: [
@@ -12399,6 +12418,11 @@ You can start with a more structured option: one script, short captions, and a c
     try {
       const status = await loadStatus({ initial: true });
       if (status) {
+        await loadByok();
+        // Own-key mode lives in Direct only.
+        if (ownMode() && state.mode !== 'direct') {
+          await changeMode('direct').catch(() => undefined);
+        }
         await Promise.allSettled([
           loadChats(),
           loadModels(state.modality, { quiet: true }),
@@ -12409,7 +12433,11 @@ You can start with a more structured option: one script, short captions, and a c
         if (status.engine && normalizeEngine(status.engine).open) syncDock(false);
         updateComposerState();
         if (!state.demo && (engineStarting(status) || state.cloudChatsError)) watchEngineUntilReady();
-        if (!state.demo) void runFirstRunSetup().catch(() => { document.querySelector('.setup-overlay')?.remove(); });
+        if (!state.demo) {
+          void runFirstRunSetup()
+            .catch(() => { document.querySelector('.setup-overlay')?.remove(); })
+            .then(() => maybeShowOnboarding());
+        }
       } else {
         state.chatsLoading = false;
         state.chatsError = state.serverError || "Local server is unavailable.";
@@ -12632,6 +12660,276 @@ You can start with a more structured option: one script, short captions, and a c
       if (chatProject.error) body.appendChild(el('div', { class: 'workspace-tree-error', text: chatProject.error }));
     }
     panel.appendChild(body);
+  }
+
+  // ═══ 16-byok.js ═══
+  /* ---------------------------------------------------------------------- */
+  /* Your own AI providers (v1.7.0)                                          */
+  /* API keys and endpoints the user adds. Their models join the Direct      */
+  /* picker; their chats never go to Arena and work while signed out.        */
+  /* ---------------------------------------------------------------------- */
+  const BYOK_PREFIX = 'byok:';
+  const BYOK_TOOL_LABELS = {
+    verified: 'Can edit files (checked)', yes: 'Can edit files', likely: 'Tools: likely',
+    unknown: 'Tools: unknown', no: 'Chat only', failed: 'Chat only (no tools)'
+  };
+
+  function isByokId(id) { return String(id ?? '').startsWith(BYOK_PREFIX); }
+  // Own-key mode and Arena mode never mix: each shows and sends only its own models and chats.
+  function ownMode() { return !state.demo && state.byok?.onboarding === 'own'; }
+  function formatContext(tokens) {
+    const n = Number(tokens);
+    if (!n) return '';
+    return n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1000)}K`;
+  }
+
+  async function setUseMode(choice) {
+    await API.request('/api/onboarding', { method: 'POST', body: { choice } });
+    await loadByok();
+    if (choice === 'own' && state.mode !== 'direct') await changeMode('direct');
+    await Promise.allSettled([loadModels(state.modality, { quiet: true }), loadChats({ silent: true })]);
+    renderUsageBar();
+    updateComposerState();
+  }
+
+  async function loadByok({ quiet = true } = {}) {
+    if (state.demo) return null;
+    try {
+      state.byok = await API.request('/api/providers');
+    } catch (error) {
+      if (!quiet) toast(errorMessage(error), 'error', 'AI providers');
+      state.byok = state.byok || { presets: [], providers: [], models: [], onboarding: 'arena' };
+    }
+    return state.byok;
+  }
+
+  function byokPickerModels(mode = state.mode, modality = state.modality) {
+    if (!ownMode() || mode !== 'direct' || modality !== 'text') return [];
+    return (state.byok?.models || []).map((m) => normalizeModel({
+      id: m.uid,
+      name: m.name,
+      org: m.org || '',
+      capabilities: [m.provider_name || 'Your API key', BYOK_TOOL_LABELS[m.tools] || BYOK_TOOL_LABELS.unknown,
+        ...(m.context ? [`${formatContext(m.context)} context`] : []), ...(m.vision ? ['Vision'] : [])],
+      byok: true
+    })).filter(Boolean);
+  }
+
+  /* First start: Arena account or your own key ---------------------------- */
+  async function maybeShowOnboarding() {
+    if (state.demo || navigator.webdriver) return;
+    const data = state.byok || await loadByok();
+    if (!data || data.onboarding) return;
+    const choose = async (choice) => {
+      try {
+        await API.request('/api/onboarding', { method: 'POST', body: { choice } });
+        state.byok.onboarding = choice;
+      } catch (error) { toast(errorMessage(error), 'error'); }
+    };
+    const card = (icon, title, text, onPick) => {
+      const button = el('button', { class: 'onboard-choice', type: 'button' },
+        el('span', { class: 'onboard-icon' }, iconEl(icon)),
+        el('span', { class: 'onboard-copy' }, el('strong', { text: title }), el('span', { text })));
+      button.addEventListener('click', onPick);
+      return button;
+    };
+    let mounted = null;
+    const content = el('div', { class: 'onboard-choices' },
+      card('login', 'Continue with Arena.ai', 'Sign in to your arena.ai account: Battle, Side by Side, Direct, Agent and Code, with Arena\'s daily balance.', async () => {
+        await choose('arena');
+        mounted?.close();
+        if (!state.authenticated) void startLogin();
+      }),
+      card('plug', 'Use my own API key', 'Connect OpenAI, Gemini, OpenRouter, Grok, Qwen, Claude, a local Ollama or any OpenAI-compatible endpoint. No Arena account needed.', async () => {
+        mounted?.close();
+        try { await setUseMode('own'); } catch (error) { toast(errorMessage(error), 'error'); }
+        openSettings('providers');
+      }));
+    mounted = mountModal({
+      title: 'How do you want to use Arena Desktop?',
+      subtitle: 'You can use both. Change this any time in Settings → AI providers.',
+      content,
+      actions: [{ label: 'Decide later', variant: 'quiet' }]
+    });
+  }
+
+  /* Settings → AI providers ---------------------------------------------- */
+  function renderProvidersPanel(refreshPanel) {
+    const wrap = el('div', { class: 'memory-panel byok-panel' });
+    wrap.appendChild(el('h3', { class: 'modal-section-title', text: 'Your AI providers' }));
+    wrap.appendChild(el('p', { class: 'modal-note', text: 'Add an API key and endpoint. Its models appear in the Direct model picker. These chats stay on this computer, never go to Arena, and work without an Arena sign-in. Models with tools can edit files in the chosen folder and use your MCP connectors when Workspace Sync is on.' }));
+    const data = state.byok;
+    if (data) {
+      const own = data.onboarding === 'own';
+      const pick = (choice, label, desc) => {
+        const button = el('button', { class: `onboard-choice${(choice === 'own') === own ? ' is-active' : ''}`, type: 'button',
+          'aria-pressed': String((choice === 'own') === own) },
+          el('span', { class: 'onboard-copy' }, el('strong', { text: label }), el('span', { text: desc })));
+        button.addEventListener('click', async () => {
+          if ((choice === 'own') === own) return;
+          try { await setUseMode(choice); refreshPanel(); toast(choice === 'own' ? 'Using your own API keys. Arena.ai is off.' : 'Using Arena.ai. Your own keys are off.', 'success'); }
+          catch (error) { toast(errorMessage(error), 'error'); }
+        });
+        return button;
+      };
+      wrap.appendChild(el('div', { class: 'onboard-choices byok-use' },
+        pick('arena', 'Arena.ai account', 'Battle, Side by Side, Direct, Agent and Code on arena.ai. Your own keys are off.'),
+        pick('own', 'My own API keys', 'Direct chats with your providers, no Arena sign-in. Arena.ai chats are hidden.')));
+    }
+    if (!data) {
+      wrap.appendChild(el('p', { class: 'modal-note', text: 'Loading…' }));
+      loadByok({ quiet: false }).then(() => { if (state.settingsTab === 'providers') refreshPanel(); });
+      return wrap;
+    }
+    const after = async (promise, ok) => {
+      const result = await promise;
+      if (result && result.providers) state.byok = result;
+      if (result?.warning) toast(result.warning, 'warning', 'Saved, but the model list failed');
+      else if (ok) toast(ok, 'success');
+      refreshPanel();
+      void loadModels(state.modality, { quiet: true });
+      return result;
+    };
+
+    (data.providers || []).forEach((p) => {
+      const models = (p.models || []).filter((m) => m.kind === 'chat');
+      const tools = models.filter((m) => ['verified', 'yes', 'likely'].includes(m.tools)).length;
+      const card = el('article', { class: `connector-card byok-card${p.enabled ? ' is-connected' : ' is-disabled'}` },
+        el('div', { class: 'connector-main' },
+          el('span', { class: 'connector-status-dot', 'aria-hidden': 'true' }),
+          el('span', { class: 'connector-name', text: p.name }),
+          el('span', { class: 'connector-meta', text: `${models.length} chat models · ${tools} with tools${p.key_hint ? ` · key ${p.key_hint}` : ''}` })),
+        el('p', { class: 'connector-desc mono', text: p.base_url }));
+      const actions = el('div', { class: 'setting-actions' },
+        settingsActionButton('Refresh models', 'refresh', () => after(API.request(`/api/providers/${encodeURIComponent(p.id)}/models`, { method: 'POST', body: {} }), 'Model list updated')),
+        settingsActionButton(p.enabled ? 'Turn off' : 'Turn on', p.enabled ? 'stop' : 'play', () => after(API.request('/api/providers', { method: 'POST', body: { id: p.id, enabled: !p.enabled, refresh: false } }))),
+        settingsActionButton('Remove', 'trash', async () => {
+          if (!window.confirm(`Remove ${p.name} and its saved key?`)) return;
+          await after(API.request(`/api/providers/${encodeURIComponent(p.id)}/delete`, { method: 'POST', body: {} }), 'Provider removed');
+        }, { variant: 'danger' }));
+      card.appendChild(actions);
+      if (models.length) {
+        const list = el('div', { class: 'byok-models' });
+        models.slice(0, 200).forEach((m) => {
+          const row = el('div', { class: 'byok-model' },
+            el('span', { class: 'byok-model-name', text: m.name, title: m.id }),
+            el('span', { class: `byok-badge is-${m.tools}`, text: BYOK_TOOL_LABELS[m.tools] || m.tools }),
+            m.context ? el('span', { class: 'byok-badge', text: `${formatContext(m.context)} context` }) : null,
+            m.vision ? el('span', { class: 'byok-badge', text: 'Vision' }) : null);
+          if (['likely', 'unknown'].includes(m.tools)) {
+            row.appendChild(settingsActionButton('Check tools', 'check', async () => {
+              const result = await API.request(`/api/providers/${encodeURIComponent(p.id)}/probe`, { method: 'POST', body: { model: m.id } });
+              await after(Promise.resolve(result), result.tools ? `${m.name} can use tools and edit files.` : `${m.name} answered without calling the tool: chat only.`);
+            }));
+          }
+          list.appendChild(row);
+        });
+        card.appendChild(el('details', { class: 'byok-details' }, el('summary', { text: `Models (${models.length})` }), list));
+      }
+      wrap.appendChild(card);
+    });
+
+    // Add a provider
+    wrap.appendChild(el('h3', { class: 'modal-section-title', text: 'Add a provider' }));
+    const presets = data.presets || [];
+    const presetSelect = el('select', { class: 'input', 'aria-label': 'Provider type' },
+      ...presets.map((p) => el('option', { value: p.id, text: p.name })));
+    const urlInput = el('input', { class: 'input mono', type: 'url', placeholder: 'https://…/v1', 'aria-label': 'Endpoint URL', spellcheck: 'false' });
+    const keyInput = el('input', { class: 'input mono', type: 'password', placeholder: 'API key', 'aria-label': 'API key', autocomplete: 'off', spellcheck: 'false' });
+    const modelsInput = el('input', { class: 'input mono', type: 'text', placeholder: 'Optional: model ids, comma-separated (for endpoints without a model list)', 'aria-label': 'Model ids', spellcheck: 'false' });
+    const keyLink = el('a', { class: 'field-help', target: '_blank', rel: 'noopener' });
+    const result = el('p', { class: 'modal-note', role: 'status' });
+    const syncPreset = () => {
+      const preset = presets.find((p) => p.id === presetSelect.value) || {};
+      urlInput.value = preset.base_url || '';
+      keyInput.placeholder = preset.key_optional ? 'API key (optional for local servers)' : 'API key';
+      keyLink.textContent = preset.keys_url ? `Get a ${preset.name} key` : '';
+      keyLink.href = preset.keys_url || '#';
+      keyLink.hidden = !preset.keys_url;
+      result.textContent = '';
+    };
+    presetSelect.addEventListener('change', syncPreset);
+    syncPreset();
+    const body = () => ({ preset: presetSelect.value, base_url: urlInput.value.trim(), api_key: keyInput.value.trim(), models: modelsInput.value });
+    const field = (label, input) => el('label', { class: 'byok-field' }, el('span', { class: 'field-label', text: label }), input);
+    wrap.append(field('Provider', presetSelect), field('Endpoint', urlInput), field('API key', keyInput), keyLink, field('Models', modelsInput));
+    wrap.appendChild(el('div', { class: 'setting-actions' },
+      settingsActionButton('Test', 'flask', async () => {
+        result.textContent = 'Testing…';
+        let r;
+        try { r = await API.request('/api/providers/test', { method: 'POST', body: body() }); }
+        catch (error) { r = { ok: false, error: errorMessage(error) }; }
+        result.textContent = r.ok
+          ? `Works: ${r.chat_count} chat models, ${r.tools_count} can likely use tools (edit files). Press Save to add them.`
+          : `Failed: ${r.error}`;
+      }),
+      settingsActionButton('Save', 'check', async () => {
+        await after(API.request('/api/providers', { method: 'POST', body: body() }), 'Provider added. Pick its models in Direct mode.');
+        keyInput.value = '';
+      }, { variant: 'primary' })));
+    wrap.appendChild(result);
+    wrap.appendChild(el('p', { class: 'field-help', text: 'Keys are encrypted on this computer and never shown again. Usage and billing are tracked by your provider, not by Arena.' }));
+
+    // Skills for own-key chats
+    wrap.appendChild(el('h3', { class: 'modal-section-title', text: 'Skills' }));
+    wrap.appendChild(el('p', { class: 'setting-desc', text: 'A skill is a SKILL.md with instructions. Start a message with /name to use it for that message; with Workspace Sync on, the model can also load skills by itself. Skills in the project\'s .arena/skills or .claude/skills folders are found too.' }));
+    const skillsHost = el('div', { class: 'byok-models' }, el('p', { class: 'modal-note', text: 'Loading…' }));
+    const fillSkills = (res) => {
+      clear(skillsHost);
+      const list = res?.skills || [];
+      if (!list.length) skillsHost.appendChild(el('p', { class: 'field-help', text: 'No skills yet.' }));
+      list.forEach((s) => {
+        const row = el('div', { class: 'byok-model' },
+          el('span', { class: 'byok-model-name mono', text: `/${s.name}`, title: s.path }),
+          el('span', { class: 'byok-badge', text: s.global ? 'All projects' : 'This project' }),
+          el('span', { class: 'field-help byok-model-name', text: s.description }));
+        if (s.global) {
+          row.appendChild(settingsActionButton('Remove', 'trash', async () => {
+            fillSkills(await API.request(`/api/skills/${encodeURIComponent(s.name)}/delete`, { method: 'POST', body: {} }));
+          }, { variant: 'danger' }));
+        }
+        skillsHost.appendChild(row);
+      });
+    };
+    const skillInput = el('textarea', { class: 'input mono', rows: '5', spellcheck: 'false', 'aria-label': 'SKILL.md content',
+      placeholder: '---\nname: release-notes\ndescription: Write release notes from a git log\n---\nInstructions for the model…' });
+    const skillFile = el('input', { type: 'file', accept: '.md,text/markdown,text/plain', hidden: true });
+    skillFile.addEventListener('change', async () => { if (skillFile.files[0]) skillInput.value = await skillFile.files[0].text(); });
+    wrap.append(skillsHost, skillInput, skillFile, el('div', { class: 'setting-actions' },
+      settingsActionButton('Open SKILL.md…', 'file', () => skillFile.click()),
+      settingsActionButton('Save skill', 'check', async () => {
+        fillSkills(await API.request('/api/skills', { method: 'POST', body: { content: skillInput.value } }));
+        skillInput.value = '';
+        toast('Skill saved. Type /its-name in a chat to use it.', 'success');
+      }, { variant: 'primary' })));
+    API.request('/api/skills').then(fillSkills).catch(() => fillSkills({ skills: [] }));
+
+    // Local OpenAI-compatible endpoint (issue #17)
+    wrap.appendChild(el('h3', { class: 'modal-section-title', text: 'Local OpenAI-compatible API' }));
+    wrap.appendChild(el('p', { class: 'modal-note', text: 'Lets IDEs and tools that speak the OpenAI API (Continue, Cline, Open WebUI, scripts…) use your providers and, while signed in, Arena\'s Direct models through this app. Listens on this computer only. Send the header X-Session-Id to keep one Arena conversation per client chat.' }));
+    const srvHost = el('div', {}, el('p', { class: 'modal-note', text: 'Loading…' }));
+    wrap.appendChild(srvHost);
+    const fillServer = (s) => {
+      clear(srvHost);
+      const toggle = el('input', { type: 'checkbox', class: 'switch-input', checked: Boolean(s.enabled), 'aria-label': 'Enable the local OpenAI-compatible API' });
+      toggle.addEventListener('change', async () => {
+        try { fillServer(await API.request('/api/openai-server', { method: 'POST', body: { enabled: toggle.checked } })); }
+        catch (error) { toast(errorMessage(error), 'error'); toggle.checked = !toggle.checked; }
+      });
+      srvHost.appendChild(el('label', { class: 'setting-toggle-row' }, el('span', { text: s.running ? `Running at ${s.base_url}` : 'Off' }),
+        el('span', { class: 'switch' }, toggle, el('span', { class: 'switch-track', 'aria-hidden': 'true' }))));
+      if (s.error) srvHost.appendChild(el('p', { class: 'connector-error', text: s.error }));
+      const masked = `${s.key.slice(0, 12)}…`;
+      srvHost.appendChild(el('div', { class: 'setting-actions' },
+        settingsActionButton('Copy base URL', 'copy', () => copyText(s.base_url)),
+        settingsActionButton(`Copy key (${masked})`, 'copy', () => copyText(s.key)),
+        settingsActionButton('New key', 'refresh', async () => {
+          if (!window.confirm('Make a new key? Apps using the old key stop working.')) return;
+          fillServer(await API.request('/api/openai-server', { method: 'POST', body: { rotate_key: true } }));
+        })));
+    };
+    API.request('/api/openai-server').then(fillServer).catch((error) => { srvHost.textContent = errorMessage(error); });
+    return wrap;
   }
 
 })();

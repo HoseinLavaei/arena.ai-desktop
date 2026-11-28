@@ -437,10 +437,22 @@ def _load_chat(chat_id: str) -> Optional[dict]:
         return None
 
 
-def _chat_visible(data: dict, current_id, first_id) -> bool:
+def _own_mode() -> bool:
+    """True when the user chose their own API keys instead of an Arena.ai account.
+    The two never mix: each mode only shows and sends its own chats."""
+    from arena import providers
+    return providers.onboarding() == "own"
+
+
+def _chat_visible(data: dict, current_id, first_id, own: bool = False) -> bool:
     """A local chat belongs to the account that created it.  Chats saved
     before multi-account support (no account_id) belong to the first
-    account ever signed in, matching how they were created."""
+    account ever signed in, matching how they were created.  Own-API-key
+    chats belong to no account and show only in own-key mode."""
+    if (data.get("source") == "byok") != own:
+        return False
+    if own:
+        return True
     owner = data.get("account_id") or first_id
     if owner is None:
         return True
@@ -466,6 +478,7 @@ def _list_chats() -> list:
         return []
     store = _accounts_load()
     current_id, first_id = store.get("current"), _first_account_id(store)
+    own = _own_mode()
     chats = []
     for d in CHATS_DIR.iterdir():
         if not d.is_dir():
@@ -475,7 +488,7 @@ def _list_chats() -> list:
             continue
         try:
             data = json.loads(f.read_text(encoding="utf-8"))
-            if not _chat_visible(data, current_id, first_id):
+            if not _chat_visible(data, current_id, first_id, own):
                 continue
             chats.append({
                 "id": data.get("id", d.name),
