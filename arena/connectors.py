@@ -949,7 +949,8 @@ def find_runtime(exe: str) -> str:
     if hit:
         return hit
     for pattern in _RUNTIME_DIRS.get(exe, []):
-        pattern = os.path.expanduser(os.path.expandvars(pattern))
+        # %VAR% is expanded here, not with os.path.expandvars, which only knows %VAR% on Windows.
+        pattern = os.path.expanduser(re.sub(r"%([A-Za-z0-9_()]+)%", lambda m: os.environ.get(m.group(1), m.group(0)), pattern))
         for folder in sorted(Path(pattern).parent.glob(Path(pattern).name)) if "*" in pattern else [Path(pattern)]:
             for name in (f"{exe}.exe", f"{exe}.cmd", exe):
                 candidate = folder / name
