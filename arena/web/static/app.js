@@ -11185,7 +11185,7 @@ You can start with a more structured option: one script, short captions, and a c
   function renderArenaConnectorsInto(node) {
     node.appendChild(el('div', { class: 'connector-group-title' },
       el('span', { text: 'Arena connectors' }),
-      el('span', { class: 'connector-group-hint', text: 'Cloud apps for the Arena Agent' })));
+      el('span', { class: 'connector-group-hint', text: 'Managed by Arena · Arena Agent only' })));
     node.appendChild(el('div', { class: 'connector-group-note', text: "Agent Mode only — these work with Arena Agent. The switch picks which connected ones it may use." }));
     if (state.arenaConnectorsLoading && !state.arenaConnectors) {
       node.appendChild(el('div', { class: 'connector-empty' }, el('span', { class: 'mini-spinner' }), el('span', { text: " Loading account connectors…" })));
@@ -11243,11 +11243,11 @@ You can start with a more structured option: one script, short captions, and a c
     const scrollTop = node.scrollTop;
     clear(node);
     node.setAttribute('aria-busy', String(state.connectorsLoading || state.arenaConnectorsLoading));
-    renderArenaConnectorsInto(node);
+    if (!ownMode()) renderArenaConnectorsInto(node);
     node.appendChild(el('div', { class: 'connector-group-title connector-group-row' },
       el('span', { class: 'connector-group-name' },
-        el('span', { text: 'Local MCP servers' }),
-        el('span', { class: 'connector-group-hint', text: 'Run on this computer, from mcp.json' })),
+        el('span', { text: 'MCP servers' }),
+        el('span', { class: 'connector-group-hint', text: 'Run by you · Local Agent and your own models' })),
       el('span', { class: 'connector-group-actions' },
         el('button', {
           class: 'button button-small button-quiet', type: 'button', title: 'Edit mcp.json',
@@ -11281,53 +11281,86 @@ You can start with a more structured option: one script, short captions, and a c
       node.appendChild(el('div', { class: 'connector-empty', text: "Local MCP not added yet. Click \"Add\": there are ready servers, a special JSON, and a CLI command." }));
       return;
     }
-    servers.forEach((server) => {
-      const name = String(server.name || server.id || '');
-      const busy = state.connectorBusy.has(name);
-      const isConnected = Boolean(server.running || server.status === 'connected');
-      const tools = Array.isArray(server.tools) ? server.tools : [];
-      const toolsLabel = tools.length
-        ? `${tools.slice(0, 6).map((tool) => tool.name).filter(Boolean).join(', ')}${tools.length > 6 ? ` and also ${tools.length - 6}` : ''}`
-        : '';
-      const unsupported = server.status === 'unsupported';
-      const card = el('article', {
-        class: `connector-card${isConnected ? ' is-connected' : ''}${server.status === 'error' || server.error ? ' is-error' : ''}${!server.enabled ? ' is-disabled' : ''}`
-      },
-        el('div', { class: 'connector-main' },
-          connectorLogoNode(server),
-          el('span', { class: 'connector-status-dot', 'aria-hidden': 'true' }),
-          el('span', { class: 'connector-name', title: name, text: name }),
-          el('span', { class: 'connector-meta', text: `${connectorStatusLabel(server)}${isConnected ? ` · ${tools.length} tools` : ''}` })
-        ),
-        server.description ? el('p', { class: 'connector-desc', text: server.description }) : null,
-        server.command_display ? el('div', { class: 'connector-command', title: server.command_display, text: server.command_display }) : null,
-        toolsLabel ? el('div', { class: 'connector-tools', title: tools.map((tool) => tool.name).join(', '), text: `Tools: ${toolsLabel}` }) : null,
-        unsupported ? el('p', { class: 'connector-error', text: "This connector type is not supported. Use a local command (STDIO) or an http:// MCP URL." }) : null,
-        server.error ? el('p', { class: 'connector-error', text: String(server.error) }) : null
-      );
-      const actions = el('div', { class: 'connector-actions' });
-      const addAction = (label, handler, { disabled = false, danger = false } = {}) => {
-        const button = el('button', {
-          class: `button${danger ? ' button-danger' : ' button-quiet'}`, type: 'button', disabled,
-          onclick: () => void handler()
-        }, el('span', { text: label }));
-        actions.appendChild(button);
-        return button;
-      };
-      addAction(busy ? "Connecting…" : (isConnected ? "Check" : (server.status === 'error' ? "Retry" : "Connect")),
-        () => runConnectorAction(name, () => API.connectConnector(name), `Connector ${name} connected.`),
-        { disabled: busy || !server.enabled || unsupported });
-      if (isConnected) {
-        addAction("Disconnect", () => runConnectorAction(name, () => API.disconnectConnector(name), `Connector ${name} stopped.`), { disabled: busy });
-      }
-      addAction(server.enabled ? "Turn off" : "Turn on",
-        () => runConnectorAction(name, () => API.setConnectorEnabled(name, !server.enabled), server.enabled ? `Connector ${name} off.` : `Connector ${name} on.`),
-        { disabled: busy });
-      addAction("Delete", () => confirmDeleteConnector(server), { disabled: busy, danger: true });
-      card.appendChild(actions);
-      node.appendChild(card);
-    });
+    const table = el('div', { class: 'mcp-table', role: 'list' });
+    servers.forEach((server) => table.appendChild(connectorRow(server)));
+    node.appendChild(table);
     node.scrollTop = scrollTop;
+  }
+
+  // v1.7.0: Claude-style rows. One line per server: logo, name, type, status.
+  // Everything else (tools, command, actions) lives in the details sheet.
+  function connectorTypeLabel(server) {
+    return server.transport === 'sse' ? 'SSE' : server.transport === 'http' ? 'HTTP' : 'Local';
+  }
+
+  function connectorRow(server) {
+    const name = String(server.name || server.id || '');
+    const busy = state.connectorBusy.has(name);
+    const isConnected = Boolean(server.running || server.status === 'connected');
+    const failed = server.status === 'error' || Boolean(server.error);
+    const tools = Array.isArray(server.tools) ? server.tools : [];
+    let status;
+    if (busy) {
+      status = el('span', { class: 'mcp-status' }, el('span', { class: 'mini-spinner' }));
+    } else if (!server.enabled) {
+      status = el('span', { class: 'mcp-status is-off', text: 'Off' });
+    } else if (isConnected) {
+      status = el('span', { class: 'mcp-status is-ok', title: `${tools.length} tools` }, iconEl('check'), el('span', { text: String(tools.length) }));
+    } else {
+      status = el('button', {
+        class: `mcp-status-action${failed ? ' is-error' : ''}`, type: 'button',
+        onclick: (event) => {
+          event.stopPropagation();
+          void runConnectorAction(name, () => API.connectConnector(name), `Connector ${name} connected.`);
+        }
+      }, el('span', { text: failed ? 'Retry' : 'Connect' }));
+    }
+    const row = el('div', {
+      class: `mcp-row${isConnected ? ' is-connected' : ''}${failed ? ' is-error' : ''}${server.enabled ? '' : ' is-disabled'}`,
+      role: 'listitem', tabindex: '0', title: failed && server.error ? String(server.error) : `Open ${name}`
+    },
+      connectorLogoNode(server) || el('span', { class: 'mcp-initial', text: (name[0] || '?').toUpperCase() }),
+      el('span', { class: 'mcp-name', text: name }),
+      el('span', { class: 'mcp-type', text: connectorTypeLabel(server) }),
+      status);
+    const open = () => openConnectorDetails(server);
+    row.addEventListener('click', open);
+    row.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); } });
+    return row;
+  }
+
+  function openConnectorDetails(server) {
+    const name = String(server.name || server.id || '');
+    const isConnected = Boolean(server.running || server.status === 'connected');
+    const tools = Array.isArray(server.tools) ? server.tools : [];
+    const content = el('div', { class: 'mcp-details' },
+      el('div', { class: 'mcp-details-head' },
+        connectorLogoNode(server) || el('span', { class: 'mcp-initial', text: (name[0] || '?').toUpperCase() }),
+        el('div', {},
+          el('div', { class: 'mcp-details-name', text: name }),
+          el('div', { class: 'field-help', text: `${connectorTypeLabel(server)} · ${connectorStatusLabel(server)}${isConnected ? ` · ${tools.length} tools` : ''}` }))),
+      server.description ? el('p', { class: 'connector-desc', text: server.description }) : null,
+      server.command_display ? el('div', { class: 'connector-command', title: server.command_display, text: server.command_display }) : null,
+      server.error ? el('p', { class: 'connector-error', text: String(server.error) }) : null,
+      tools.length ? el('details', { class: 'byok-details' },
+        el('summary', { text: `Tools (${tools.length})` }),
+        el('div', { class: 'byok-models' }, ...tools.slice(0, 300).map((tool) =>
+          el('div', { class: 'byok-model' },
+            el('span', { class: 'byok-model-name mono', text: tool.name || '' }),
+            el('span', { class: 'field-help byok-model-name', text: tool.description || '' }))))) : null,
+      el('p', { class: 'field-help', text: 'Local MCP servers work with the Local Agent and with your own API-key models (Workspace Sync on). Arena\'s cloud connectors are separate and only work with the Arena Agent.' }));
+    const act = (label, fn, message, variant = 'quiet') => ({
+      label, variant,
+      onClick: async () => { await runConnectorAction(name, fn, message); }
+    });
+    const actions = [
+      act(isConnected ? 'Check again' : 'Connect', () => API.connectConnector(name), `Connector ${name} connected.`, 'primary'),
+      ...(isConnected ? [act('Disconnect', () => API.disconnectConnector(name), `Connector ${name} stopped.`)] : []),
+      act(server.enabled ? 'Turn off' : 'Turn on', () => API.setConnectorEnabled(name, !server.enabled),
+        server.enabled ? `Connector ${name} off.` : `Connector ${name} on.`),
+      { label: 'Delete', variant: 'danger', onClick: () => confirmDeleteConnector(server) }
+    ];
+    mountModal({ title: name, subtitle: 'MCP server', content, actions });
   }
 
   async function runConnectorAction(name, action, successMessage = '') {
@@ -11433,7 +11466,10 @@ You can start with a more structured option: one script, short captions, and a c
   }
 
   function openAddConnectorModal(section = 'all') {
-    const localOnly = section === 'local';
+    // Own-key mode never shows Arena's cloud connectors: the two MCP worlds stay apart.
+    const localOnly = section === 'local' || ownMode();
+    let query = '';
+    let category = 'All';
     const wrap = el('div');
     const render = () => {
       clear(wrap);
@@ -11463,8 +11499,35 @@ You can start with a more structured option: one script, short captions, and a c
         text: "Local MCP servers run on your computer under your user rights. Their tools will appear in the local Agent; external and modifying actions still go through the permission mode."
       })));
       wrap.appendChild(el('h3', { class: 'modal-section-title', text: "Ready local MCP servers" }));
+      const allPresets = connectorPresetsList();
+      const categories = ['All', ...new Set(allPresets.map((p) => p.category || 'Developer'))];
+      const search = el('input', {
+        class: 'input mcp-search', type: 'search', 'aria-label': 'Search MCP servers',
+        placeholder: `Search ${allPresets.length} MCP servers: Blender, Godot, x64dbg, Notion…`
+      });
+      search.value = query;
+      search.addEventListener('input', () => {
+        query = search.value;
+        render();
+        const again = wrap.querySelector('.mcp-search');
+        again?.focus();
+        again?.setSelectionRange(query.length, query.length);
+      });
+      const chips = el('div', { class: 'mcp-chips' }, ...categories.map((c) => el('button', {
+        type: 'button', class: `mcp-chip${c === category ? ' is-active' : ''}`, 'aria-pressed': String(c === category),
+        onclick: () => { category = c; render(); }
+      }, el('span', { text: c }))));
+      wrap.append(search, chips);
+      const q = query.trim().toLowerCase();
       const grid = el('div', { class: 'connector-preset-grid' });
-      const presets = connectorPresetsList();
+      // Programs found on this PC first, then the rest.
+      const presets = allPresets
+        .filter((p) => (category === 'All' || (p.category || 'Developer') === category)
+          && (!q || `${p.name} ${p.vendor} ${p.description} ${p.category}`.toLowerCase().includes(q)))
+        .sort((a, b) => Number(Boolean(b.found)) - Number(Boolean(a.found)));
+      if (allPresets.length && !presets.length) {
+        grid.appendChild(el('div', { class: 'connector-empty', text: 'No preset matches. Add any server with "Command or URL" below.' }));
+      }
       if (!presets.length) {
         grid.appendChild(el('div', { class: 'connector-empty', text: state.connectorsLoading ? "Loading MCP list…" : (state.connectorsError || "MCP preset list not available.") }));
       }
@@ -11504,8 +11567,8 @@ You can start with a more structured option: one script, short captions, and a c
           class: 'connector-method-card', type: 'button',
           onclick: () => openCliConnectorModal()
         }, iconEl('terminal'), el('span', {},
-          el('strong', { text: "CLI command" }),
-          el('span', { text: "For example: npx -y @modelcontextprotocol/server-filesystem C:\\Projects or uvx mcp-server-fetch." })))
+          el('strong', { text: "Command or URL" }),
+          el('span', { text: "For example: npx -y @modelcontextprotocol/server-filesystem C:\\Projects , uvx mcp-server-fetch, or an MCP URL like http://127.0.0.1:3000/mcp." })))
       );
       wrap.appendChild(methods);
       if (state.connectors?.config_path) {
@@ -11938,6 +12001,7 @@ You can start with a more structured option: one script, short captions, and a c
       finally { els.workspaceRefreshButton.classList.remove('is-spinning'); }
     });
     els.addConnectorButton?.addEventListener('click', () => openAddConnectorModal());
+    $('#manageConnectorsButton')?.addEventListener('click', () => openAddConnectorModal());
     els.openMcpJsonButton?.addEventListener('click', async () => {
       const path = await openConnectorConfig({ silent: true });
       if (path) openConnectorJsonOpenedModal(path);

@@ -3494,3 +3494,24 @@ body.is-resizing-y, body.is-resizing-y * { cursor: ns-resize !important; }
 .byok-use .onboard-choice.is-active { border-color: var(--accent); background: #232b25; }
 .preset-found { color: var(--muted); }
 .preset-found.is-found { color: var(--accent); }
+
+/* v1.7.0: connectors as compact rows (Claude-style); details open in a sheet */
+.mcp-table { display: grid; gap: 2px; margin: 4px 0 8px; }
+.mcp-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto 70px; align-items: center; gap: 8px; min-height: 34px; padding: 4px 8px; border-radius: 8px; cursor: pointer; }
+.mcp-row:hover, .mcp-row:focus-visible { background: var(--surface-hover); outline: none; }
+.mcp-row.is-disabled { opacity: .55; }
+.mcp-row .model-org-logo, .mcp-row img { width: 18px; height: 18px; }
+.mcp-initial { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 5px; background: var(--surface-soft); color: var(--text-soft); font-size: 11px; font-weight: 700; }
+.mcp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text); }
+.mcp-type { font-size: 11px; color: var(--muted); padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 999px; }
+.mcp-status { justify-self: end; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.mcp-status.is-ok { color: var(--accent); }
+.mcp-status-action { justify-self: end; border: 0; background: none; color: #e8a34a; font-size: 12px; cursor: pointer; padding: 2px 0; }
+.mcp-status-action:hover { text-decoration: underline; }
+.mcp-status-action.is-error { color: #ef8a80; }
+.mcp-details-head { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
+.mcp-details-name { font-weight: 600; color: var(--text); }
+.mcp-search { width: 100%; margin: 4px 0 8px; }
+.mcp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.mcp-chip { border: 1px solid var(--line-strong); background: transparent; color: var(--text-soft); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.mcp-chip.is-active { border-color: var(--accent); color: var(--accent); background: #232b25; }

@@ -87,6 +87,48 @@ def _vt(v: str) -> tuple:
     return tuple(out) or (0,)
 
 
+def downloads_dir() -> Path:
+    return Path.home() / "Downloads"
+
+
+def find_old_copies() -> list:
+    """Older Arena Desktop exes left on the Desktop or in Downloads (portable copies,
+    previous downloads).  Never the installed app, an installer, or this program."""
+    me = Path(sys.executable).resolve()
+    installed = (INSTALL_DIR / EXE_NAME).resolve()
+    found = []
+    for folder in (desktop_dir(), downloads_dir()):
+        try:
+            candidates = sorted(folder.glob("Arena-Desktop*.exe"))
+        except OSError:
+            continue
+        for exe in candidates:
+            name = exe.name.lower()
+            if "setup" in name or "uninstall" in name or not exe.is_file():
+                continue
+            if exe.resolve() in (me, installed):
+                continue
+            found.append(exe)
+    return found
+
+
+def recycle(path: Path) -> bool:
+    """Move one file to the Recycle Bin (the user can restore it)."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    class SHFILEOPSTRUCTW(ctypes.Structure):
+        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR),
+                    ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_ushort), ("fAnyOperationsAborted", wintypes.BOOL),
+                    ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", wintypes.LPCWSTR)]
+
+    op = SHFILEOPSTRUCTW(wFunc=3, pFrom=str(path) + "\0",  # FO_DELETE; list ends with a double NUL
+                         fFlags=0x40 | 0x10 | 0x4 | 0x400)  # ALLOWUNDO | NOCONFIRMATION | SILENT | NOERRORUI
+    return ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) == 0 and not op.fAnyOperationsAborted
+
+
 def place_uninstaller() -> None:
     """Put `Uninstall Arena Desktop.exe` in the program folder (Setup itself is not copied there)."""
     src = bundle(UNINSTALLER_BUNDLE)
@@ -370,6 +412,12 @@ class _Api:
             ]
             options = [{"key": "desktop", "label": "Add a desktop shortcut", "on": True},
                        {"key": "launch", "label": "Open Arena Desktop when done", "on": True}]
+            old = find_old_copies()
+            if old:
+                names = ", ".join(p.name for p in old[:3]) + (" …" if len(old) > 3 else "")
+                options.insert(0, {"key": "cleanup", "on": True,
+                                   "label": f"Move {len(old)} older {'copy' if len(old) == 1 else 'copies'} "
+                                            f"({names}) from Desktop/Downloads to the Recycle Bin"})
         else:
             steps = [
                 {"icon": "close", "title": "Close running app", "sub": "Stops Arena Desktop if it is open"},
@@ -421,6 +469,9 @@ class _Api:
                     shutil.copyfile(payload, tmp)
                     os.replace(tmp, self._target)
                     (INSTALL_DIR / "version.txt").write_text(version, encoding="utf-8")
+                    if opts.get("cleanup"):
+                        for old in find_old_copies():  # only the exe: a portable data folder stays
+                            recycle(old)
 
                 def shortcuts() -> None:
                     make_shortcut(START_MENU / f"{APP_NAME}.lnk", self._target)

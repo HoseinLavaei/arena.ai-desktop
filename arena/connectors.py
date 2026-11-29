@@ -226,7 +226,7 @@ def official_presets(workspace: Path) -> List[Dict[str, Any]]:
             "config": lambda v: {"command": "uvx", "args": ["mcp-server-git", "--repository", v.get("path") or ws]},
         },
         {
-            "id": "fetch", "name": "Fetch", "vendor": "Model Context Protocol",
+            "id": "fetch", "name": "Fetch", "vendor": "Model Context Protocol", "category": "Browser & web",
             "description": "Fetches web pages and converts them to text/Markdown for the agent.",
             "requirements": "uv (uvx)", "docs": "https://github.com/modelcontextprotocol/servers/tree/main/src/fetch",
             "Fields": [], "config": lambda v: {"command": "uvx", "args": ["mcp-server-fetch"]},
@@ -274,7 +274,7 @@ def official_presets(workspace: Path) -> List[Dict[str, Any]]:
             },
         },
         {
-            "id": "playwright", "name": "Playwright", "vendor": "Microsoft",
+            "id": "playwright", "name": "Playwright", "vendor": "Microsoft", "category": "Browser & web",
             "description": "Official browser MCP from Microsoft: navigation, clicks, forms, snapshots and web UI checks.",
             "requirements": "Node.js (npx)", "docs": "https://github.com/microsoft/playwright-mcp",
             "Fields": [], "config": lambda v: {"command": "npx", "args": ["-y", "@playwright/mcp@latest"]},
@@ -334,14 +334,14 @@ def software_presets(ws: str) -> List[Dict[str, Any]]:
     description says which.  Package names were checked on npm/PyPI."""
     return [
         {
-            "id": "blender", "name": "Blender", "vendor": "blender-mcp (ahujasid)", "category": "3D & games",
+            "id": "blender", "name": "Blender", "vendor": "blender-mcp (ahujasid)", "category": "Design & 3D",
             "description": "Create and change 3D scenes, objects and materials in Blender. Install the addon.py from the "
                            "project page in Blender, then press Connect in its MCP panel.",
             "requirements": "uv (uvx); Blender with the BlenderMCP add-on", "docs": "https://github.com/ahujasid/blender-mcp",
             "Fields": [], "config": lambda v: {"command": "uvx", "args": ["blender-mcp"]},
         },
         {
-            "id": "godot", "name": "Godot", "vendor": "godot-mcp (Coding-Solo)", "category": "3D & games",
+            "id": "godot", "name": "Godot", "vendor": "godot-mcp (Coding-Solo)", "category": "Design & 3D",
             "description": "Launch the Godot editor, run projects, capture debug output and edit scenes.",
             "requirements": "Node.js (npx); Godot 4", "docs": "https://github.com/Coding-Solo/godot-mcp",
             "Fields": [{"key": "godot_path", "label": "Path to the Godot executable (optional)", "type": "text",
@@ -350,7 +350,7 @@ def software_presets(ws: str) -> List[Dict[str, Any]]:
                                  **({"env": {"GODOT_PATH": v["godot_path"]}} if v.get("godot_path") else {})},
         },
         {
-            "id": "unity", "name": "Unity", "vendor": "MCP for Unity (Coplay)", "category": "3D & games",
+            "id": "unity", "name": "Unity", "vendor": "MCP for Unity (Coplay)", "category": "Design & 3D",
             "description": "Scenes, GameObjects, scripts and assets in the Unity Editor. Add the MCP for Unity package "
                            "to the project and start its server (Window → MCP for Unity).",
             "requirements": "Unity with the MCP for Unity package", "docs": "https://github.com/CoplayDev/unity-mcp",
@@ -358,20 +358,20 @@ def software_presets(ws: str) -> List[Dict[str, Any]]:
             "config": lambda v: _http(v.get("url") or "http://127.0.0.1:8080/mcp"),
         },
         {
-            "id": "freecad", "name": "FreeCAD", "vendor": "freecad-mcp", "category": "3D & games",
+            "id": "freecad", "name": "FreeCAD", "vendor": "freecad-mcp", "category": "Design & 3D",
             "description": "Create and edit CAD models and run Python in FreeCAD. Install the FreeCAD MCP add-on first.",
             "requirements": "uv (uvx); FreeCAD with the MCP add-on", "docs": "https://github.com/neka-nat/freecad-mcp",
             "Fields": [], "config": lambda v: {"command": "uvx", "args": ["freecad-mcp"]},
         },
         {
-            "id": "ableton", "name": "Ableton Live", "vendor": "ableton-mcp (ahujasid)", "category": "Creative",
+            "id": "ableton", "name": "Ableton Live", "vendor": "ableton-mcp (ahujasid)", "category": "Design & 3D",
             "description": "Tracks, clips, devices and playback in Ableton Live. Install its Remote Script first.",
             "requirements": "uv (uvx); Ableton Live with the AbletonMCP Remote Script",
             "docs": "https://github.com/ahujasid/ableton-mcp",
             "Fields": [], "config": lambda v: {"command": "uvx", "args": ["ableton-mcp"]},
         },
         {
-            "id": "figma", "name": "Figma (Dev Mode)", "vendor": "Figma", "category": "Creative",
+            "id": "figma", "name": "Figma (Dev Mode)", "vendor": "Figma", "category": "Design & 3D",
             "description": "Design context, variables and code for the selected frame. Turn on the Dev Mode MCP server "
                            "in the Figma desktop app (Preferences).",
             "requirements": "Figma desktop app", "docs": "https://help.figma.com/hc/en-us/articles/32132100833559",
@@ -406,20 +406,20 @@ def software_presets(ws: str) -> List[Dict[str, Any]]:
             "Fields": [], "config": lambda v: {"command": "uvx", "args": ["ida-pro-mcp"]},
         },
         {
-            "id": "windows", "name": "Windows desktop", "vendor": "Windows-MCP (CursorTouch)", "category": "Desktop & system",
+            "id": "windows", "name": "Windows desktop", "vendor": "Windows-MCP (CursorTouch)", "category": "System",
             "description": "Open apps, click, type, read the screen and use the clipboard on this Windows PC. "
                            "Powerful: keep the permission mode on Ask.",
             "requirements": "uv (uvx); Windows 10/11", "docs": "https://github.com/CursorTouch/Windows-MCP",
             "Fields": [], "config": lambda v: {"command": "uvx", "args": ["windows-mcp"]},
         },
         {
-            "id": "excel", "name": "Excel", "vendor": "excel-mcp-server (negokaz)", "category": "Desktop & system",
+            "id": "excel", "name": "Excel", "vendor": "excel-mcp-server (negokaz)", "category": "Productivity",
             "description": "Read and write Excel workbooks: sheets, ranges, formulas and formatting.",
             "requirements": "Node.js (npx)", "docs": "https://github.com/negokaz/excel-mcp-server",
             "Fields": [], "config": lambda v: {"command": "npx", "args": ["-y", "@negokaz/excel-mcp-server"]},
         },
         {
-            "id": "obsidian", "name": "Obsidian", "vendor": "mcp-obsidian", "category": "Notes & docs",
+            "id": "obsidian", "name": "Obsidian", "vendor": "mcp-obsidian", "category": "Productivity",
             "description": "Search, read and edit notes in an Obsidian vault through the Local REST API community plugin.",
             "requirements": "uv (uvx); Obsidian with the Local REST API plugin",
             "docs": "https://github.com/MarkusPfundstein/mcp-obsidian",
@@ -430,7 +430,7 @@ def software_presets(ws: str) -> List[Dict[str, Any]]:
                                          "OBSIDIAN_HOST": v.get("host") or "127.0.0.1"}},
         },
         {
-            "id": "notion", "name": "Notion", "vendor": "Notion", "category": "Notes & docs",
+            "id": "notion", "name": "Notion", "vendor": "Notion", "category": "Productivity",
             "description": "Search, read and update Notion pages and databases shared with your integration.",
             "requirements": "Node.js (npx); a Notion integration token", "docs": "https://github.com/makenotion/notion-mcp-server",
             "Fields": [{"key": "token", "label": "Notion integration token", "type": "password", "required": True}],
@@ -438,7 +438,7 @@ def software_presets(ws: str) -> List[Dict[str, Any]]:
                                  "env": {"NOTION_TOKEN": v.get("token") or "${NOTION_TOKEN}"}},
         },
         {
-            "id": "atlassian", "name": "Jira & Confluence", "vendor": "mcp-atlassian", "category": "Notes & docs",
+            "id": "atlassian", "name": "Jira & Confluence", "vendor": "mcp-atlassian", "category": "Productivity",
             "description": "Issues, sprints and pages in Jira and Confluence (Cloud or Server).",
             "requirements": "uv (uvx); an Atlassian API token", "docs": "https://github.com/sooperset/mcp-atlassian",
             "Fields": [{"key": "site", "label": "Site URL (https://you.atlassian.net)", "type": "text", "required": True},
@@ -452,19 +452,19 @@ def software_presets(ws: str) -> List[Dict[str, Any]]:
                 "CONFLUENCE_API_TOKEN": v.get("token") or "${JIRA_API_TOKEN}"}},
         },
         {
-            "id": "chrome_devtools", "name": "Chrome DevTools", "vendor": "Google Chrome", "category": "Web & dev",
+            "id": "chrome_devtools", "name": "Chrome DevTools", "vendor": "Google Chrome", "category": "Browser & web",
             "description": "Drive Chrome with DevTools: navigation, console, network requests and performance traces.",
             "requirements": "Node.js (npx); Google Chrome", "docs": "https://github.com/ChromeDevTools/chrome-devtools-mcp",
             "Fields": [], "config": lambda v: {"command": "npx", "args": ["-y", "chrome-devtools-mcp@latest"]},
         },
         {
-            "id": "context7", "name": "Context7 docs", "vendor": "Upstash", "category": "Web & dev",
+            "id": "context7", "name": "Context7 docs", "vendor": "Upstash", "category": "Developer",
             "description": "Up-to-date library documentation and code examples for the model.",
             "requirements": "Node.js (npx)", "docs": "https://github.com/upstash/context7",
             "Fields": [], "config": lambda v: {"command": "npx", "args": ["-y", "@upstash/context7-mcp"]},
         },
         {
-            "id": "brave_search", "name": "Brave Search", "vendor": "Brave", "category": "Web & dev",
+            "id": "brave_search", "name": "Brave Search", "vendor": "Brave", "category": "Browser & web",
             "description": "Web, news and image search through the Brave Search API.",
             "requirements": "Node.js (npx); a Brave Search API key", "docs": "https://github.com/brave/brave-search-mcp-server",
             "Fields": [{"key": "api_key", "label": "Brave Search API key", "type": "password", "required": True}],
@@ -500,7 +500,7 @@ def software_presets(ws: str) -> List[Dict[str, Any]]:
                                  "env": {"SUPABASE_ACCESS_TOKEN": v.get("token") or "${SUPABASE_ACCESS_TOKEN}"}},
         },
         {
-            "id": "stripe", "name": "Stripe", "vendor": "Stripe", "category": "Data",
+            "id": "stripe", "name": "Stripe", "vendor": "Stripe", "category": "Business",
             "description": "Customers, payments, invoices and products in your Stripe account. Use a restricted or test key.",
             "requirements": "Node.js (npx); a Stripe secret key", "docs": "https://github.com/stripe/agent-toolkit",
             "Fields": [{"key": "api_key", "label": "Stripe secret key (sk_test_… recommended)", "type": "password",
@@ -510,7 +510,76 @@ def software_presets(ws: str) -> List[Dict[str, Any]]:
                                  "env": {"STRIPE_SECRET_KEY": v.get("api_key") or ""}},
         },
         {
-            "id": "home_assistant", "name": "Home Assistant", "vendor": "Home Assistant", "category": "Desktop & system",
+            "id": "gmail", "name": "Gmail", "vendor": "server-gmail-autoauth-mcp", "category": "Communication",
+            "description": "Read, search, send and label your Gmail directly from this computer (no Arena in between). "
+                           "First run opens a Google sign-in with your own OAuth client file.",
+            "requirements": "Node.js (npx); a Google Cloud OAuth client (gcp-oauth.keys.json)",
+            "docs": "https://github.com/GongRzhe/Gmail-MCP-Server",
+            "Fields": [], "config": lambda v: {"command": "npx", "args": ["-y", "@gongrzhe/server-gmail-autoauth-mcp"]},
+        },
+        {
+            "id": "slack", "name": "Slack", "vendor": "Model Context Protocol", "category": "Communication",
+            "description": "Channels, messages, threads and reactions in your Slack workspace.",
+            "requirements": "Node.js (npx); a Slack bot token", "docs": "https://www.npmjs.com/package/@modelcontextprotocol/server-slack",
+            "Fields": [{"key": "token", "label": "Bot token (xoxb-…)", "type": "password", "required": True},
+                       {"key": "team", "label": "Team ID (T…)", "type": "text", "required": True}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-slack"],
+                                 "env": {"SLACK_BOT_TOKEN": v.get("token") or "${SLACK_BOT_TOKEN}", "SLACK_TEAM_ID": v.get("team") or ""}},
+        },
+        {
+            "id": "discord", "name": "Discord", "vendor": "mcp-discord", "category": "Communication",
+            "description": "Read and send messages in servers your Discord bot is in.",
+            "requirements": "Node.js (npx); a Discord bot token", "docs": "https://github.com/barryyip0625/mcp-discord",
+            "Fields": [{"key": "token", "label": "Bot token", "type": "password", "required": True}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "mcp-discord"],
+                                 "env": {"DISCORD_TOKEN": v.get("token") or "${DISCORD_TOKEN}"}},
+        },
+        {
+            "id": "gdrive", "name": "Google Drive", "vendor": "Model Context Protocol", "category": "Productivity",
+            "description": "Search and read files in your Google Drive (Docs, Sheets and Slides are exported as text).",
+            "requirements": "Node.js (npx); a Google Cloud OAuth client", "docs": "https://www.npmjs.com/package/@modelcontextprotocol/server-gdrive",
+            "Fields": [], "config": lambda v: {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-gdrive"]},
+        },
+        {
+            "id": "todoist", "name": "Todoist", "vendor": "todoist-mcp-server", "category": "Productivity",
+            "description": "Create, find, update and complete Todoist tasks in plain language.",
+            "requirements": "Node.js (npx); a Todoist API token", "docs": "https://github.com/abhiz123/todoist-mcp-server",
+            "Fields": [{"key": "token", "label": "Todoist API token", "type": "password", "required": True}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "@abhiz123/todoist-mcp-server"],
+                                 "env": {"TODOIST_API_TOKEN": v.get("token") or "${TODOIST_API_TOKEN}"}},
+        },
+        {
+            "id": "sentry", "name": "Sentry", "vendor": "Sentry", "category": "Developer",
+            "description": "Issues, errors and stack traces from your Sentry projects.",
+            "requirements": "Node.js (npx); a Sentry auth token", "docs": "https://github.com/getsentry/sentry-mcp",
+            "Fields": [{"key": "token", "label": "Sentry auth token", "type": "password", "required": True}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "@sentry/mcp-server"],
+                                 "env": {"SENTRY_ACCESS_TOKEN": v.get("token") or "${SENTRY_ACCESS_TOKEN}"}},
+        },
+        {
+            "id": "mongodb", "name": "MongoDB", "vendor": "MongoDB", "category": "Data",
+            "description": "Query collections and inspect schemas in a MongoDB database (read-only by default).",
+            "requirements": "Node.js (npx)", "docs": "https://github.com/mongodb-js/mongodb-mcp-server",
+            "Fields": [{"key": "dsn", "label": "Connection string", "type": "password", "required": True}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "mongodb-mcp-server", "--readOnly"],
+                                 "env": {"MDB_MCP_CONNECTION_STRING": v.get("dsn") or ""}},
+        },
+        {
+            "id": "shopify_dev", "name": "Shopify (developer)", "vendor": "Shopify", "category": "Business",
+            "description": "Shopify API docs and GraphQL schema for building apps and themes.",
+            "requirements": "Node.js (npx)", "docs": "https://github.com/Shopify/dev-mcp",
+            "Fields": [], "config": lambda v: {"command": "npx", "args": ["-y", "@shopify/dev-mcp@latest"]},
+        },
+        {
+            "id": "google_maps", "name": "Google Maps", "vendor": "Model Context Protocol", "category": "Browser & web",
+            "description": "Places search, directions, distances and geocoding.",
+            "requirements": "Node.js (npx); a Google Maps API key", "docs": "https://www.npmjs.com/package/@modelcontextprotocol/server-google-maps",
+            "Fields": [{"key": "api_key", "label": "Google Maps API key", "type": "password", "required": True}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-google-maps"],
+                                 "env": {"GOOGLE_MAPS_API_KEY": v.get("api_key") or "${GOOGLE_MAPS_API_KEY}"}},
+        },
+        {
+            "id": "home_assistant", "name": "Home Assistant", "vendor": "Home Assistant", "category": "System",
             "description": "Lights, sensors and automations through Home Assistant's built-in MCP Server integration.",
             "requirements": "Home Assistant 2025.2+ with the MCP Server integration; a long-lived access token",
             "docs": "https://www.home-assistant.io/integrations/mcp_server/",

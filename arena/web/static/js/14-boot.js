@@ -273,6 +273,7 @@
       finally { els.workspaceRefreshButton.classList.remove('is-spinning'); }
     });
     els.addConnectorButton?.addEventListener('click', () => openAddConnectorModal());
+    $('#manageConnectorsButton')?.addEventListener('click', () => openAddConnectorModal());
     els.openMcpJsonButton?.addEventListener('click', async () => {
       const path = await openConnectorConfig({ silent: true });
       if (path) openConnectorJsonOpenedModal(path);

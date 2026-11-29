@@ -12,7 +12,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
-      fail-fast: false
+      fail-fast: true  # one failing platform cancels the rest: the PR is red either way
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.13"]
@@ -56,3 +56,19 @@ jobs:
 
       - name: Syntax-check the bundle
         run: node --check arena/web/static/app.js
+
+  # The one check to mark as "required" in branch protection (Settings > Branches > main):
+  # it only passes when every test job and the JS bundle check passed, so a PR
+  # with a failing unit test can never be merged.
+  unit-tests:
+    name: Unit tests (required)
+    if: always()
+    needs: [test, js-bundle]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All test jobs passed
+        run: |
+          if [ "${{ needs.test.result }}" != "success" ] || [ "${{ needs.js-bundle.result }}" != "success" ]; then
+            echo "::error::Unit tests failed (test=${{ needs.test.result }}, js-bundle=${{ needs.js-bundle.result }}). Fix them before merging."
+            exit 1
+          fi

@@ -120,3 +120,34 @@ def test_the_uninstaller_exe_name_selects_uninstall_mode(setup, monkeypatch):
     monkeypatch.setattr(sys, "executable", "C:/x/Arena-Desktop-Setup.exe")
     mod.main()
     assert seen == ["uninstall", "install"]
+
+
+def test_offers_to_recycle_old_copies_and_keeps_portable_data(setup, monkeypatch):
+    mod, tmp = setup
+    desktop, downloads = tmp / "desktop", tmp / "home" / "Downloads"
+    desktop.mkdir(parents=True, exist_ok=True)
+    downloads.mkdir(parents=True, exist_ok=True)
+    old_portable = desktop / "Arena-Desktop.exe"
+    old_portable.write_bytes(b"MZold")
+    (desktop / "portable.txt").write_text("")
+    (desktop / "data").mkdir()
+    old_download = downloads / "Arena-Desktop (1).exe"
+    old_download.write_bytes(b"MZold")
+    (downloads / "Arena-Desktop-Setup.exe").write_bytes(b"MZsetup")  # an installer is never offered
+    monkeypatch.setattr(mod, "downloads_dir", lambda: downloads)
+    assert sorted(p.name for p in mod.find_old_copies()) == ["Arena-Desktop (1).exe", "Arena-Desktop.exe"]
+    option = mod._Api("install").get_state()["options"][0]
+    assert option["key"] == "cleanup" and "2 older copies" in option["label"]
+    recycled = []
+    monkeypatch.setattr(mod, "recycle", lambda p: recycled.append(p.name) or p.unlink() or True)
+    _run(mod, "install", {"cleanup": True, "desktop": False})
+    assert sorted(recycled) == ["Arena-Desktop (1).exe", "Arena-Desktop.exe"]
+    assert (desktop / "data").is_dir() and (desktop / "portable.txt").exists()  # portable data stays
+    assert (mod.INSTALL_DIR / mod.EXE_NAME).is_file()  # the installed app is never treated as an old copy
+    assert mod.find_old_copies() == []
+
+
+def test_no_cleanup_option_without_old_copies(setup, monkeypatch):
+    mod, tmp = setup
+    monkeypatch.setattr(mod, "downloads_dir", lambda: tmp / "nowhere")
+    assert all(o["key"] != "cleanup" for o in mod._Api("install").get_state()["options"])

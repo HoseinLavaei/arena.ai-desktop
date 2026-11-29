@@ -1,0 +1,15 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes: {label: App version, placeholder: "1.7.0 (Settings > About)"}
+    validations: {required: true}
+  - type: dropdown
+    id: mode
+    attributes: {label: Mode, options: [Arena.ai account, My own API keys, Not sure]}
+  - type: textarea
+    id: steps
+    attributes: {label: What happened, description: "Steps, what you expected, what you saw. Paste errors as text."}
+    validations: {required: true}
