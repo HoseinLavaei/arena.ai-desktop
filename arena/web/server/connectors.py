@@ -315,9 +315,23 @@ def api_connectors_preset():
         result = CONNECTORS.install_preset(str(data.get("preset_id") or ""), data.get("values") or {})
         server = None
         if data.get("connect", True):
-            server = CONNECTORS.connect(str(data.get("preset_id") or ""), timeout=60)
+            server = CONNECTORS.connect(str(result.get("name") or data.get("preset_id") or ""), timeout=90)
             result = CONNECTORS.list()
         return jsonify(dict(result, server=server))
+    except Exception as e:
+        return _connector_error(e)
+
+
+@app.route("/api/connectors/runtimes")
+def api_connectors_runtimes():
+    return jsonify({"ok": True, "runtimes": connectors.runtime_status()})
+
+
+@app.route("/api/connectors/runtimes/<key>/install", methods=["POST"])
+def api_connectors_runtime_install(key):
+    try:
+        data = request.get_json(silent=True) or {}
+        return jsonify(connectors.install_runtime(key, str(data.get("method") or "") or None))
     except Exception as e:
         return _connector_error(e)
 

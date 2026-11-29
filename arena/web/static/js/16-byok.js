@@ -126,16 +126,22 @@
       return result;
     };
 
+    const BYOK_AVAILABLE = { ok: 'Works', unavailable: 'Not available for this key', limited: 'Rate-limited now', busy: 'Busy, try later' };
     (data.providers || []).forEach((p) => {
       const models = (p.models || []).filter((m) => m.kind === 'chat');
       const tools = models.filter((m) => ['verified', 'yes', 'likely'].includes(m.tools)).length;
+      const working = models.filter((m) => m.available === 'ok').length;
+      const checked = models.some((m) => m.available && m.available !== 'unknown');
       const card = el('article', { class: `connector-card byok-card${p.enabled ? ' is-connected' : ' is-disabled'}` },
         el('div', { class: 'connector-main' },
           el('span', { class: 'connector-status-dot', 'aria-hidden': 'true' }),
           el('span', { class: 'connector-name', text: p.name }),
-          el('span', { class: 'connector-meta', text: `${models.length} chat models · ${tools} with tools${p.key_hint ? ` · key ${p.key_hint}` : ''}` })),
+          el('span', { class: 'connector-meta', text: `${checked ? `${working} of ${models.length} chat models work with this key` : `${models.length} chat models`} · ${tools} with tools${p.key_hint ? ` · key ${p.key_hint}` : ''}` })),
         el('p', { class: 'connector-desc mono', text: p.base_url }));
       const actions = el('div', { class: 'setting-actions' },
+        settingsActionButton(checked ? 'Check models again' : 'Check which models work', 'check', () =>
+          after(API.request(`/api/providers/${encodeURIComponent(p.id)}/check-models`, { method: 'POST', body: {} }),
+            'Models checked: the ones your key cannot use are hidden from the model picker.')),
         settingsActionButton('Refresh models', 'refresh', () => after(API.request(`/api/providers/${encodeURIComponent(p.id)}/models`, { method: 'POST', body: {} }), 'Model list updated')),
         settingsActionButton(p.enabled ? 'Turn off' : 'Turn on', p.enabled ? 'stop' : 'play', () => after(API.request('/api/providers', { method: 'POST', body: { id: p.id, enabled: !p.enabled, refresh: false } }))),
         settingsActionButton('Remove', 'trash', async () => {
@@ -148,6 +154,7 @@
         models.slice(0, 200).forEach((m) => {
           const row = el('div', { class: 'byok-model' },
             el('span', { class: 'byok-model-name', text: m.name, title: m.id }),
+            BYOK_AVAILABLE[m.available] ? el('span', { class: `byok-badge is-avail-${m.available}`, text: BYOK_AVAILABLE[m.available] }) : null,
             el('span', { class: `byok-badge is-${m.tools}`, text: BYOK_TOOL_LABELS[m.tools] || m.tools }),
             m.context ? el('span', { class: 'byok-badge', text: `${formatContext(m.context)} context` }) : null,
             m.vision ? el('span', { class: 'byok-badge', text: 'Vision' }) : null);
@@ -199,7 +206,9 @@
           : `Failed: ${r.error}`;
       }),
       settingsActionButton('Save', 'check', async () => {
-        await after(API.request('/api/providers', { method: 'POST', body: body() }), 'Provider added. Pick its models in Direct mode.');
+        const saved = await after(API.request('/api/providers', { method: 'POST', body: body() }), 'Provider added. Checking which models work with your key…');
+        const added = (saved?.providers || []).slice(-1)[0];
+        if (added?.id) void after(API.request(`/api/providers/${encodeURIComponent(added.id)}/check-models`, { method: 'POST', body: {} }), 'Model check finished: the models your key cannot use are hidden.').catch(() => null);
         keyInput.value = '';
       }, { variant: 'primary' })));
     wrap.appendChild(result);

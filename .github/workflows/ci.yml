@@ -1,4 +1,4 @@
-name: CI
+name: Unit testing
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
 
 jobs:
   test:
-    name: pytest (${{ matrix.os }}, py${{ matrix.python }})
+    name: Unit testing (${{ matrix.os }}, py${{ matrix.python }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -36,7 +36,7 @@ jobs:
           ARENA_PROJECTS_DIR: ${{ runner.temp }}/arena-projects
 
   js-bundle:
-    name: JS bundle integrity
+    name: Unit testing (JS bundle)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -61,7 +61,7 @@ jobs:
   # it only passes when every test job and the JS bundle check passed, so a PR
   # with a failing unit test can never be merged.
   unit-tests:
-    name: Unit tests (required)
+    name: Unit testing
     if: always()
     needs: [test, js-bundle]
     runs-on: ubuntu-latest
@@ -69,6 +69,6 @@ jobs:
       - name: All test jobs passed
         run: |
           if [ "${{ needs.test.result }}" != "success" ] || [ "${{ needs.js-bundle.result }}" != "success" ]; then
-            echo "::error::Unit tests failed (test=${{ needs.test.result }}, js-bundle=${{ needs.js-bundle.result }}). Fix them before merging."
+            echo "::error::Unit testing failed (test=${{ needs.test.result }}, js-bundle=${{ needs.js-bundle.result }}). Fix them before merging."
             exit 1
           fi

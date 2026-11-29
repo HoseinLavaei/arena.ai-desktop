@@ -3478,7 +3478,8 @@ body.is-resizing-y, body.is-resizing-y * { cursor: ns-resize !important; }
 .byok-details { margin-top: 6px; }
 .byok-details summary { cursor: pointer; color: var(--text-soft); font-size: 12px; }
 .byok-models { display: grid; gap: 4px; margin-top: 6px; max-height: 260px; overflow: auto; }
-.byok-model { display: flex; align-items: center; gap: 6px; font-size: 12px; min-height: 26px; }
+.byok-model { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; min-height: 26px; padding: 3px 0; }
+.byok-model .byok-model-name { flex: 1 1 180px; min-width: 0; }
 .byok-model-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .byok-badge { padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .byok-badge.is-verified, .byok-badge.is-yes { color: var(--accent); border-color: #48634e; }
@@ -3515,3 +3516,105 @@ body.is-resizing-y, body.is-resizing-y * { cursor: ns-resize !important; }
 .mcp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .mcp-chip { border: 1px solid var(--line-strong); background: transparent; color: var(--text-soft); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
 .mcp-chip.is-active { border-color: var(--accent); color: var(--accent); background: #232b25; }
+
+/* v1.8.0 Connectors sheet: tabs, runtime bar, template tiles, setup steps */
+.connectors-tabs { display: inline-flex; gap: 2px; padding: 3px; margin-bottom: 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: #1b1f1e; }
+.connectors-tab { border: 0; background: transparent; color: var(--text-soft); padding: 6px 14px; border-radius: 7px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.connectors-tab:hover { color: var(--text); }
+.connectors-tab.is-active { background: #2b302e; color: var(--text); box-shadow: 0 1px 0 rgba(255,255,255,.04) inset; }
+.connectors-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin: 8px 0 12px; }
+.mcp-runtime { display: inline-flex; align-items: center; gap: 5px; padding: 3px 4px 3px 9px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line-strong); color: var(--text-soft); min-height: 26px; }
+.mcp-runtime svg { width: 12px; height: 12px; }
+.mcp-runtime.is-ok { color: #9fd3aa; border-color: #3b5a43; padding-right: 10px; }
+.mcp-runtime.is-missing { color: #e6c27a; border-color: #5c4d2c; }
+.mcp-runtime-install { border: 0; border-radius: 999px; padding: 2px 9px; background: #e6c27a; color: #1b1a14; font-size: 11px; font-weight: 700; cursor: pointer; }
+.mcp-runtime-install:hover { filter: brightness(1.08); }
+.mcp-filter-row { display: flex; gap: 8px; align-items: center; }
+.mcp-filter-row .mcp-search { flex: 1; margin: 0; }
+.mcp-kinds { display: flex; gap: 4px; flex-shrink: 0; }
+.mcp-filter-row + .mcp-chips { margin-top: 8px; }
+.mcp-tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.mcp-tile { display: flex; flex-direction: column; gap: 8px; text-align: left; padding: 12px; border-radius: 12px; border: 1px solid #333a37; background: linear-gradient(180deg, #232826, #1e2221); color: var(--text); cursor: pointer; transition: border-color .15s, transform .15s, background .15s; font: inherit; }
+.mcp-tile:hover, .mcp-tile:focus-visible { border-color: #56635c; transform: translateY(-1px); outline: none; }
+.mcp-tile.is-added { cursor: default; opacity: .7; transform: none; }
+.mcp-tile-head { display: flex; align-items: center; gap: 10px; }
+.mcp-tile-head .arena-connector-logo { width: 28px; height: 28px; border-radius: 7px; flex-shrink: 0; }
+.mcp-tile-title { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.mcp-tile-name { font-weight: 650; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mcp-tile-vendor { color: var(--text-soft); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mcp-tile-action { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: #e9efe9; color: #161917; flex-shrink: 0; }
+.mcp-tile-action.is-added { background: transparent; color: #9fd3aa; border: 1px solid #3b5a43; }
+.mcp-tile-desc { color: #9aa49d; font-size: 12px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mcp-tile-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; }
+.mcp-badge { font-size: 10.5px; padding: 2px 7px; border-radius: 999px; background: #2a302d; color: var(--text-soft); }
+.mcp-badge.is-remote { background: #26303d; color: #a9c4e8; }
+.mcp-badge.is-ok { background: #233228; color: #9fd3aa; }
+.mcp-badge.is-warn { background: #352e1d; color: #e6c27a; }
+.connector-method-cards { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.mcp-setup { display: flex; flex-direction: column; gap: 12px; }
+.mcp-setup-head { display: flex; gap: 12px; align-items: flex-start; }
+.mcp-setup-head .arena-connector-logo { width: 36px; height: 36px; border-radius: 9px; flex-shrink: 0; }
+.mcp-setup-step { border: 1px solid #333a37; border-radius: 12px; padding: 12px; background: #1f2322; }
+.mcp-setup-step-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.mcp-setup-num { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; background: #2f3532; font-size: 11px; font-weight: 700; color: var(--text); }
+.mcp-setup-needs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mcp-setup-needs .field-help { flex-basis: 100%; margin: 2px 0 0; }
+@media (max-width: 640px) { .mcp-filter-row { flex-direction: column; align-items: stretch; } }
+.mcp-how { margin: 4px 0 12px; border: 1px solid #333a37; border-radius: 12px; background: #1d2120; }
+.mcp-how > summary { cursor: pointer; padding: 10px 14px; font-size: 13px; font-weight: 650; color: var(--text); list-style: none; }
+.mcp-how > summary::-webkit-details-marker { display: none; }
+.mcp-how > summary::before { content: "?"; display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 8px; border-radius: 50%; background: #2f3532; font-size: 11px; }
+.mcp-how[open] > summary { border-bottom: 1px solid #2c322f; }
+.mcp-how-steps { list-style: none; margin: 0; padding: 12px 14px 4px; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.mcp-how-steps li { display: flex; gap: 10px; align-items: flex-start; }
+.mcp-how-steps li > span:last-child { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #9aa49d; line-height: 1.45; }
+.mcp-how-steps strong { color: var(--text); font-size: 12.5px; }
+.mcp-how-num { flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; background: #e9efe9; color: #161917; font-size: 11px; font-weight: 800; }
+.mcp-how .field-help { padding: 0 14px 12px; margin: 6px 0 0; }
+.mcp-check { margin: 0 0 12px; border: 1px solid #333a37; border-radius: 12px; overflow: hidden; background: #1d2120; }
+.mcp-check-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid #2c322f; }
+.mcp-check-head > div { display: flex; flex-direction: column; gap: 2px; }
+.mcp-check-head strong { font-size: 13px; color: var(--text); }
+.mcp-check-summary { font-size: 12px; color: var(--text-soft); }
+.mcp-check-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.mcp-check-row { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 14px; border-right: 1px solid #2c322f; }
+.mcp-check-row:last-child { border-right: 0; }
+.mcp-check-dot { width: 8px; height: 8px; border-radius: 50%; background: #e6c27a; box-shadow: 0 0 0 3px rgba(230,194,122,.15); flex-shrink: 0; }
+.mcp-check-row.is-ok .mcp-check-dot { background: #7cc48c; box-shadow: 0 0 0 3px rgba(124,196,140,.15); }
+.mcp-check-name { font-size: 13px; font-weight: 650; color: var(--text); }
+.mcp-check-text { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.3; }
+.mcp-check-meta { font-size: 11.5px; color: var(--text-soft); }
+.mcp-check-row { min-height: 52px; }
+.mcp-check-row .button { flex-shrink: 0; }
+@media (max-width: 640px) { .mcp-check-row { border-right: 0; border-bottom: 1px solid #2c322f; } .mcp-check-head { flex-wrap: wrap; } }
+.install-methods { display: grid; gap: 8px; }
+.install-method { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 12px 14px; border-radius: 10px; border: 1px solid #333a37; background: #1f2322; color: var(--text); cursor: pointer; font: inherit; }
+.install-method:hover, .install-method:focus-visible { border-color: #56635c; outline: none; }
+.install-method strong { font-size: 13px; }
+.install-method span { font-size: 12px; color: var(--text-soft); }
+/* v1.8.0: account menu chevron and expired-session card had no styles (huge arrow, grey slab) */
+.account-menu-chev { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-left: auto; color: #8b8c84; flex-shrink: 0; }
+.account-menu-chev svg { width: 14px; height: 14px; }
+.account-expired-card { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px; border: 1px dashed #5c4d2c; border-radius: 9px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.account-expired-card:hover, .account-expired-card:focus-visible { background: #2c2a24; outline: none; }
+.account-expired-card .account-menu-sub { color: #e6c27a; }
+.mcp-found { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; }
+.mcp-found-label { font-size: 12px; color: var(--text-soft); margin-right: 4px; }
+.mcp-found-item { display: inline-flex; align-items: center; gap: 7px; padding: 4px 5px 4px 6px; border: 1px solid #3b5a43; border-radius: 999px; background: #1f2622; color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer; }
+.mcp-found-item:hover, .mcp-found-item:focus-visible { border-color: #7cc48c; outline: none; }
+.mcp-found-item .arena-connector-logo { width: 18px; height: 18px; border-radius: 5px; }
+.mcp-found-go { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #e9efe9; color: #161917; }
+.byok-badge.is-avail-ok { background: #233228; color: #9fd3aa; }
+.byok-badge.is-avail-unavailable { background: #352222; color: #f0a19b; }
+.byok-badge.is-avail-limited, .byok-badge.is-avail-busy { background: #352e1d; color: #e6c27a; }
+/* v1.8.0 connector rows and details */
+.mcp-row { min-height: 40px; padding: 6px 8px; }
+.mcp-row .arena-connector-logo, .mcp-row .mcp-initial { width: 22px; height: 22px; border-radius: 6px; }
+.mcp-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mcp-details-head .arena-connector-logo, .mcp-details-head .mcp-initial { width: 36px; height: 36px; border-radius: 9px; }
+.mcp-details-name { font-size: 15px; }
+.mcp-tool-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 300px; overflow-y: auto; overflow-x: hidden; display: grid; gap: 2px; }
+.mcp-tool-list li { display: flex; flex-direction: column; gap: 2px; padding: 7px 10px; border-radius: 8px; }
+.mcp-tool-list li:nth-child(odd) { background: #1f2322; }
+.mcp-tool-name { font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+.mcp-tool-desc { font-size: 11.5px; color: var(--text-soft); line-height: 1.4; }

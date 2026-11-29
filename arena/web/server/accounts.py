@@ -612,7 +612,8 @@ def api_components():
 @app.route("/api/components/install", methods=["POST"])
 def api_components_install():
     data = request.get_json(silent=True) or {}
-    result = components.start_install(str(data.get("id") or ""))
+    method = str(data.get("method") or "") or None
+    result = components.start_install(str(data.get("id") or ""), method)
     return jsonify(result), (200 if result.get("ok") else 400)
 
 

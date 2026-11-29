@@ -413,7 +413,13 @@ def test_v41_demo_arena_connectors_connect_flow(site):
 
         page.locator('#addConnectorButton').click()
         page.get_by_role('heading', name='Official Arena connectors').wait_for()
+        page.get_by_role('tab', name='MCP servers').click()
         page.get_by_role('heading', name='Ready local MCP servers').wait_for()
+        assert 'Tripo 3D' in page.locator('.modal').inner_text()
+        assert 'Setup check' in page.locator('.modal').inner_text()
+        page.locator('.mcp-tile', has_text='Linear').click()
+        page.get_by_text('What it needs').wait_for()
+        assert 'Your browser opens to sign in to Linear' in page.locator('.modal').inner_text()
         page.keyboard.press('Escape')
         assert not errors
         browser.close()
@@ -641,9 +647,9 @@ def test_v47_resize_layout_and_local_mcp_add(site):
         add = page.locator('.connector-group-row button', has_text='Add').first
         add.wait_for(timeout=10000)
         add.click()
-        page.get_by_role('heading', name='Add MCP server').wait_for(timeout=10000)
+        page.get_by_role('heading', name='Ready local MCP servers').wait_for(timeout=10000)
         modal = page.locator('.modal').inner_text()
-        assert 'Playwright' in modal and 'CLI command' in modal and 'JSON' in modal
+        assert 'Playwright' in modal and 'Command or URL' in modal and 'JSON' in modal
         page.keyboard.press('Escape')
         assert not errors
         browser.close()

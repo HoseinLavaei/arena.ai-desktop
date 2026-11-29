@@ -3291,7 +3291,7 @@ def test_gateway_endpoints_require_optin(web):
     assert body["enabled"] is False and body["session"]["state"] == "off"
     assert c.post("/api/gateway/start", json={}).status_code == 403
     comps = c.get("/api/components").get_json()
-    assert {x["id"] for x in comps["components"]} == {"cloudflared", "node", "python", "webview2"}
+    assert {x["id"] for x in comps["components"]} == {"cloudflared", "node", "python", "uv", "docker", "webview2"}
 
 
 def test_components_cloudflared_install_verifies_hash(tmp_path, monkeypatch):

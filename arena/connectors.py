@@ -280,6 +280,7 @@ def official_presets(workspace: Path) -> List[Dict[str, Any]]:
             "Fields": [], "config": lambda v: {"command": "npx", "args": ["-y", "@playwright/mcp@latest"]},
         },
         *software_presets(ws),
+        *remote_presets(),
     ]
 
 
@@ -298,6 +299,13 @@ APP_LOCATIONS: Dict[str, Tuple[List[str], List[str]]] = {
     "obsidian": ([], ["Obsidian/Obsidian.exe", "Programs/Obsidian/Obsidian.exe"]),
     "excel": ([], ["Microsoft Office/root/Office*/EXCEL.EXE"]),
     "chrome_devtools": (["chrome"], ["Google/Chrome/Application/chrome.exe"]),
+    "browsermcp": (["chrome", "brave"], ["Google/Chrome/Application/chrome.exe", "BraveSoftware/Brave-Browser/Application/brave.exe"]),
+    "vscode": (["code"], ["Programs/Microsoft VS Code/Code.exe", "Microsoft VS Code/Code.exe"]),
+    "obs": (["obs64"], ["obs-studio/bin/64bit/obs64.exe"]),
+    "telegram": ([], ["Telegram Desktop/Telegram.exe"]),
+    "discord": ([], ["Discord/Update.exe"]),
+    "minecraft": ([], ["Minecraft Launcher/MinecraftLauncher.exe", ".minecraft/launcher_profiles.json"]),
+    "docker_mcp": (["docker"], ["Docker/Docker/Docker Desktop.exe"]),
 }
 
 
@@ -308,7 +316,7 @@ def detect_app(preset_id: str) -> str:
         hit = shutil.which(name)
         if hit:
             return hit
-    roots = [os.environ.get(k) for k in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")] + [os.path.expanduser("~")]
+    roots = [os.environ.get(k) for k in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "APPDATA")] + [os.path.expanduser("~")]
     for root in [r for r in roots if r]:
         for pattern in globs:
             hits = sorted(Path(root).glob(pattern))
@@ -481,12 +489,12 @@ def software_presets(ws: str) -> List[Dict[str, Any]]:
                                  "env": {"POSTGRES_URL": v.get("dsn") or ""}},
         },
         {
-            "id": "sqlite", "name": "SQLite", "vendor": "Model Context Protocol", "category": "Data",
+            # mcp-server-sqlite (PyPI) no longer starts with current MCP libraries; mcp-sqlite does.
+            "id": "sqlite", "name": "SQLite", "vendor": "mcp-sqlite (jparkerweb)", "category": "Data",
             "description": "Query and change a local SQLite database file.",
-            "requirements": "uv (uvx)", "docs": "https://pypi.org/project/mcp-server-sqlite/",
+            "requirements": "Node.js (npx)", "docs": "https://github.com/jparkerweb/mcp-sqlite",
             "Fields": [{"key": "path", "label": "Database file", "type": "text", "default": str(Path(ws) / "data.db")}],
-            "config": lambda v: {"command": "uvx", "args": ["mcp-server-sqlite", "--db-path",
-                                                            v.get("path") or str(Path(ws) / "data.db")]},
+            "config": lambda v: {"command": "npx", "args": ["-y", "mcp-sqlite", v.get("path") or str(Path(ws) / "data.db")]},
         },
         {
             "id": "supabase", "name": "Supabase", "vendor": "Supabase", "category": "Data",
@@ -541,6 +549,30 @@ def software_presets(ws: str) -> List[Dict[str, Any]]:
             "Fields": [], "config": lambda v: {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-gdrive"]},
         },
         {
+            "id": "tripo", "name": "Tripo 3D", "vendor": "Tripo AI", "category": "Design & 3D", "logo": "tripo3d.ai",
+            "description": "Generate 3D models from a prompt with Tripo and import them straight into Blender.",
+            "requirements": "uv (uvx); Blender with the Tripo AI add-on and the BlenderMCP add-on running",
+            "docs": "https://pypi.org/project/tripo-mcp/",
+            "Fields": [], "config": lambda v: {"command": "uvx", "args": ["tripo-mcp"]},
+        },
+        {
+            "id": "gcal", "name": "Google Calendar", "vendor": "google-calendar-mcp (nspady)", "category": "Productivity",
+            "description": "List, create, update and search events across your calendars, and find free time.",
+            "requirements": "Node.js (npx); a Google Cloud OAuth client file (Desktop app)",
+            "docs": "https://github.com/nspady/google-calendar-mcp",
+            "Fields": [{"key": "credentials", "label": "Path to your OAuth client JSON (gcp-oauth.keys.json)", "type": "text", "required": True}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "@cocal/google-calendar-mcp"],
+                                 "env": {"GOOGLE_OAUTH_CREDENTIALS": v.get("credentials") or ""}},
+        },
+        {
+            "id": "magic21st", "name": "21st.dev Magic", "vendor": "21st.dev", "category": "Design & 3D",
+            "description": "Generate polished UI components from a prompt and browse 21st.dev's component library.",
+            "requirements": "Node.js (npx); a 21st.dev API key", "docs": "https://github.com/21st-dev/magic-mcp",
+            "Fields": [{"key": "api_key", "label": "21st.dev API key", "type": "password", "required": True}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "@21st-dev/magic@latest", "API_KEY=${API_KEY}"],
+                                 "env": {"API_KEY": v.get("api_key") or "${API_KEY}"}},
+        },
+        {
             "id": "todoist", "name": "Todoist", "vendor": "todoist-mcp-server", "category": "Productivity",
             "description": "Create, find, update and complete Todoist tasks in plain language.",
             "requirements": "Node.js (npx); a Todoist API token", "docs": "https://github.com/abhiz123/todoist-mcp-server",
@@ -555,6 +587,122 @@ def software_presets(ws: str) -> List[Dict[str, Any]]:
             "Fields": [{"key": "token", "label": "Sentry auth token", "type": "password", "required": True}],
             "config": lambda v: {"command": "npx", "args": ["-y", "@sentry/mcp-server"],
                                  "env": {"SENTRY_ACCESS_TOKEN": v.get("token") or "${SENTRY_ACCESS_TOKEN}"}},
+        },
+        {
+            "id": "desktop_commander", "name": "Desktop Commander", "vendor": "wonderwhy-er", "category": "Developer",
+            "description": "Terminal commands, long-running processes, file search and surgical code edits anywhere on this PC.",
+            "requirements": "Node.js (npx)", "docs": "https://github.com/wonderwhy-er/DesktopCommanderMCP",
+            "Fields": [], "config": lambda v: {"command": "npx", "args": ["-y", "@wonderwhy-er/desktop-commander"]},
+        },
+        {
+            "id": "vscode", "name": "Visual Studio Code", "vendor": "vscode-mcp-server (juehang)", "category": "Developer",
+            "description": "Let the model read, edit and run code inside your open VS Code workspace, with VS Code's own diagnostics.",
+            "requirements": "VS Code with the \"VS Code MCP Server\" extension (juehang.vscode-mcp-server) turned on",
+            "docs": "https://github.com/juehang/vscode-mcp-server",
+            "Fields": [_url_field("http://localhost:3000/mcp", "Extension server URL")],
+            "config": lambda v: _http(v.get("url") or "http://localhost:3000/mcp"),
+        },
+        {
+            "id": "browsermcp", "name": "Browser MCP", "vendor": "browsermcp.io", "category": "Browser & web",
+            "description": "Drive your own Chrome or Brave (signed in, real profile) through the Browser MCP extension.",
+            "requirements": "Node.js (npx); the Browser MCP extension in Chrome or Brave",
+            "docs": "https://docs.browsermcp.io/setup-server",
+            "Fields": [], "config": lambda v: {"command": "npx", "args": ["-y", "@browsermcp/mcp@latest"]},
+        },
+        {
+            "id": "firecrawl", "name": "Firecrawl", "vendor": "Firecrawl", "category": "Browser & web",
+            "description": "Scrape, crawl and search the web into clean Markdown, including JavaScript-heavy pages.",
+            "requirements": "Node.js (npx); a Firecrawl API key", "docs": "https://github.com/firecrawl/firecrawl-mcp-server",
+            "Fields": [{"key": "api_key", "label": "Firecrawl API key", "type": "password", "required": True}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "firecrawl-mcp"],
+                                 "env": {"FIRECRAWL_API_KEY": v.get("api_key") or "${FIRECRAWL_API_KEY}"}},
+        },
+        {
+            "id": "youtube_transcript", "name": "YouTube transcripts", "vendor": "kimtaeyoon83", "category": "Browser & web",
+            "description": "Fetch the transcript of any YouTube video so the model can summarize or quote it.",
+            "requirements": "Node.js (npx)", "docs": "https://github.com/kimtaeyoon83/mcp-server-youtube-transcript",
+            "Fields": [], "config": lambda v: {"command": "npx", "args": ["-y", "@kimtaeyoon83/mcp-server-youtube-transcript"]},
+        },
+        {
+            "id": "mobile", "name": "Android & iOS devices", "vendor": "mobile-next", "category": "System",
+            "description": "Tap, type, swipe and read the screen of an Android phone or emulator (ADB) or an iOS simulator.",
+            "requirements": "Node.js (npx); Android platform-tools (adb) for Android", "docs": "https://github.com/mobile-next/mobile-mcp",
+            "Fields": [], "config": lambda v: {"command": "npx", "args": ["-y", "@mobilenext/mobile-mcp@latest"]},
+        },
+        {
+            "id": "obs", "name": "OBS Studio", "vendor": "obs-mcp (royshil)", "category": "Design & 3D",
+            "description": "Switch scenes, toggle sources and start or stop streaming and recording in OBS.",
+            "requirements": "Node.js (npx); OBS 28+ with WebSocket server on (Tools > WebSocket Server Settings)",
+            "docs": "https://github.com/royshil/obs-mcp",
+            "Fields": [{"key": "password", "label": "OBS WebSocket password", "type": "password"}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "obs-mcp@latest"],
+                                 "env": {"OBS_WEBSOCKET_PASSWORD": v.get("password") or ""}},
+        },
+        {
+            "id": "minecraft", "name": "Minecraft (Java)", "vendor": "yuniko-software", "category": "Games",
+            "description": "A bot that joins your world and builds, mines, moves and chats on command. Open the world to LAN first.",
+            "requirements": "Node.js (npx); Minecraft Java Edition with the world opened to LAN",
+            "docs": "https://github.com/yuniko-software/minecraft-mcp-server",
+            "Fields": [{"key": "port", "label": "LAN port shown in Minecraft", "type": "text", "default": "25565"},
+                       {"key": "username", "label": "Bot name", "type": "text", "default": "ArenaBot"}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "minecraft-mcp-server", "--host", "localhost",
+                                                            "--port", str(v.get("port") or "25565"),
+                                                            "--username", str(v.get("username") or "ArenaBot")]},
+        },
+        {
+            "id": "telegram", "name": "Telegram", "vendor": "chaindead", "category": "Communication",
+            "description": "Read your chats, search messages and draft replies with your own Telegram account.",
+            "requirements": "Node.js (npx); an API ID and hash from my.telegram.org; run its one-time login first",
+            "docs": "https://github.com/chaindead/telegram-mcp",
+            "Fields": [{"key": "app_id", "label": "API ID", "type": "text", "required": True},
+                       {"key": "api_hash", "label": "API hash", "type": "password", "required": True}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "@chaindead/telegram-mcp"],
+                                 "env": {"TG_APP_ID": v.get("app_id") or "", "TG_API_HASH": v.get("api_hash") or ""}},
+        },
+        {
+            "id": "n8n", "name": "n8n", "vendor": "n8n-mcp (czlonkowski)", "category": "Productivity",
+            "description": "Build and fix n8n workflows with docs for 500+ nodes; manage your instance with an API key.",
+            "requirements": "Node.js (npx); optional n8n URL and API key", "docs": "https://github.com/czlonkowski/n8n-mcp",
+            "Fields": [{"key": "url", "label": "n8n URL (optional)", "type": "text", "default": ""},
+                       {"key": "api_key", "label": "n8n API key (optional)", "type": "password"}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "n8n-mcp"],
+                                 "env": {"MCP_MODE": "stdio", "LOG_LEVEL": "error", "DISABLE_CONSOLE_OUTPUT": "true",
+                                         **({"N8N_API_URL": v["url"], "N8N_API_KEY": v.get("api_key") or ""} if v.get("url") else {})}},
+        },
+        {
+            "id": "airtable", "name": "Airtable", "vendor": "airtable-mcp-server", "category": "Data",
+            "description": "List bases and tables, search, create and update records.",
+            "requirements": "Node.js (npx); an Airtable personal access token", "docs": "https://github.com/domdomegg/airtable-mcp-server",
+            "Fields": [{"key": "token", "label": "Personal access token", "type": "password", "required": True}],
+            "config": lambda v: {"command": "npx", "args": ["-y", "airtable-mcp-server"],
+                                 "env": {"AIRTABLE_API_KEY": v.get("token") or "${AIRTABLE_API_KEY}"}},
+        },
+        {
+            "id": "elevenlabs", "name": "ElevenLabs", "vendor": "ElevenLabs", "category": "Design & 3D",
+            "description": "Text to speech, voice cloning, sound effects and transcription.",
+            "requirements": "uv (uvx); an ElevenLabs API key", "docs": "https://github.com/elevenlabs/elevenlabs-mcp",
+            "Fields": [{"key": "api_key", "label": "ElevenLabs API key", "type": "password", "required": True}],
+            "config": lambda v: {"command": "uvx", "args": ["elevenlabs-mcp"],
+                                 "env": {"ELEVENLABS_API_KEY": v.get("api_key") or "${ELEVENLABS_API_KEY}"}},
+        },
+        {
+            "id": "aws_docs", "name": "AWS Documentation", "vendor": "AWS Labs", "category": "Developer",
+            "description": "Search and read the official AWS documentation.",
+            "requirements": "uv (uvx)", "docs": "https://awslabs.github.io/mcp/servers/aws-documentation-mcp-server",
+            "Fields": [], "config": lambda v: {"command": "uvx", "args": ["awslabs.aws-documentation-mcp-server@latest"],
+                                               "env": {"FASTMCP_LOG_LEVEL": "ERROR"}},
+        },
+        {
+            "id": "docker_mcp", "name": "Docker containers", "vendor": "mcp-server-docker", "category": "System",
+            "description": "List, start, stop and inspect containers, images, volumes and networks.",
+            "requirements": "uv (uvx); Docker Desktop running", "docs": "https://github.com/ckreiling/mcp-server-docker",
+            "Fields": [], "config": lambda v: {"command": "uvx", "args": ["mcp-server-docker"]},
+        },
+        {
+            "id": "kubernetes", "name": "Kubernetes", "vendor": "Flux159", "category": "System",
+            "description": "Pods, deployments, logs and Helm charts in your current kubectl context.",
+            "requirements": "Node.js (npx); kubectl with a configured context", "docs": "https://github.com/Flux159/mcp-server-kubernetes",
+            "Fields": [], "config": lambda v: {"command": "npx", "args": ["-y", "mcp-server-kubernetes"]},
         },
         {
             "id": "mongodb", "name": "MongoDB", "vendor": "MongoDB", "category": "Data",
@@ -590,12 +738,317 @@ def software_presets(ws: str) -> List[Dict[str, Any]]:
     ]
 
 
-def _public_preset(preset: Dict[str, Any], installed: bool) -> Dict[str, Any]:
+# Hosted MCP servers: the services Claude lists as connectors, usable by the
+# Local Agent and your own-key models.  URLs come from the MCP registry and were
+# probed (Nov 2026) for how they sign in:
+#   open   - no sign-in: the app talks to the URL directly, nothing to install.
+#   oauth  - browser sign-in.  `mcp-remote` (github.com/geelen/mcp-remote) registers
+#            itself with the service, opens your browser and keeps the token in
+#            ~/.mcp-auth.
+#   client - browser sign-in, but the service only accepts apps it knows, so you
+#            paste the client ID of your own OAuth app (redirect URI
+#            http://localhost:3334/oauth/callback).
+#   key    - an API key sent as a Bearer header.
+OAUTH_CALLBACK = "http://localhost:3334/oauth/callback"
+_SAFE_URL_RE = re.compile(r"^https?://[A-Za-z0-9.-]+(:\d+)?(/[A-Za-z0-9._~/:@!$&'()*+,;=?#-]*)?$")
+
+_R = [
+    # id, name, category, url, auth, logo domain, description
+    ("higgsfield", "Higgsfield", "Design & 3D", "https://mcp.higgsfield.ai/mcp", "oauth", "higgsfield.ai",
+     "Generate images and cinematic video clips with Higgsfield's models."),
+    ("canva", "Canva", "Design & 3D", "https://mcp.canva.com/mcp", "oauth", "canva.com",
+     "Search, create, autofill and export Canva designs."),
+    ("figma_remote", "Figma", "Design & 3D", "https://mcp.figma.com/mcp", "oauth", "figma.com",
+     "Design context, variables and screenshots from Figma files, without the desktop app."),
+    ("webflow", "Webflow", "Design & 3D", "https://mcp.webflow.com/mcp", "oauth", "webflow.com",
+     "Sites, pages and CMS collections in Webflow."),
+    ("wix", "Wix", "Business", "https://mcp.wix.com/mcp", "oauth", "wix.com",
+     "Build and manage Wix sites, stores and bookings."),
+    ("squarespace", "Squarespace", "Business", "https://mcp.squarespace.com/mcp", "open", "squarespace.com",
+     "Find domains and run your Squarespace store's orders, products and customers."),
+    ("shopify", "Shopify", "Business", "https://setup.shopify.com/mcp", "open", "shopify.com",
+     "Start a store, check domains and build store previews; sign in to manage your store."),
+    ("gmail_remote", "Gmail", "Communication", "https://gmailmcp.googleapis.com/mcp/v1", "open", "mail.google.com",
+     "Google's hosted Gmail server. Google limits which apps may sign in; if it refuses, use the local Gmail template."),
+    ("gcal_remote", "Google Calendar", "Productivity", "https://calendarmcp.googleapis.com/mcp/v1", "open", "calendar.google.com",
+     "Google's hosted Calendar server. If Google refuses the sign-in, use the local Google Calendar template."),
+    ("gdrive_remote", "Google Drive", "Productivity", "https://drivemcp.googleapis.com/mcp/v1", "open", "drive.google.com",
+     "Google's hosted Drive server. If Google refuses the sign-in, use the local Google Drive template."),
+    ("slack_remote", "Slack", "Communication", "https://mcp.slack.com/mcp", "client", "slack.com",
+     "Search, read and send Slack messages and canvases. Needs your own Slack app's client ID."),
+    ("intercom", "Intercom", "Communication", "https://mcp.intercom.com/mcp", "oauth", "intercom.com",
+     "Search conversations, contacts and help-center articles."),
+    ("fireflies", "Fireflies", "Communication", "https://api.fireflies.ai/mcp", "oauth", "fireflies.ai",
+     "Meeting transcripts, summaries and action items."),
+    ("zoom", "Zoom Canvas", "Communication", "https://mcp.zoom.us/mcp/canvas/streamable", "client", "zoom.us",
+     "Create and share Zoom Docs canvases. Needs your own Zoom app's client ID."),
+    ("notion_remote", "Notion", "Productivity", "https://mcp.notion.com/mcp", "oauth", "notion.so",
+     "Search, read and edit Notion pages and databases. Sign in, no token to paste."),
+    ("linear", "Linear", "Productivity", "https://mcp.linear.app/mcp", "oauth", "linear.app",
+     "Find, create and update issues, projects and cycles."),
+    ("asana", "Asana", "Productivity", "https://mcp.asana.com/v2/mcp", "client", "asana.com",
+     "Tasks, projects and goals in Asana. Needs your own Asana app's client ID."),
+    ("atlassian_remote", "Atlassian", "Productivity", "https://mcp.atlassian.com/v2/mcp", "oauth", "atlassian.com",
+     "Jira, Confluence, Bitbucket and Loom through Atlassian's hosted Rovo server."),
+    ("trello", "Trello", "Productivity", "https://mcp.trello.com/v1", "oauth", "trello.com",
+     "Boards, lists, cards and checklists in Trello."),
+    ("monday", "monday.com", "Productivity", "https://mcp.monday.com/mcp", "oauth", "monday.com",
+     "Boards, items, workflows and dashboards in monday.com."),
+    ("clickup", "ClickUp", "Productivity", "https://mcp.clickup.com/mcp", "oauth", "clickup.com",
+     "Tasks, lists, docs and comments in ClickUp."),
+    ("guru", "Guru", "Productivity", "https://mcp.api.getguru.com/mcp", "oauth", "getguru.com",
+     "Search and update your company knowledge cards."),
+    ("zapier", "Zapier", "Productivity", "https://mcp.zapier.com/api/v1/connect", "oauth", "zapier.com",
+     "Run actions in 9,000+ apps and build automations."),
+    ("hubspot", "HubSpot", "Sales & CRM", "https://mcp.hubspot.com/anthropic", "client", "hubspot.com",
+     "Search and update CRM contacts, companies and deals. Needs your own HubSpot app's client ID."),
+    ("apollo", "Apollo.io", "Sales & CRM", "https://mcp.apollo.io/mcp", "oauth", "apollo.io",
+     "Find and enrich leads, manage contacts and sequences."),
+    ("clay", "Clay", "Sales & CRM", "https://api.clay.com/v3/mcp", "oauth", "clay.com",
+     "Research accounts and prospects and personalize outreach."),
+    ("similarweb", "Similarweb", "Sales & CRM", "https://mcp.similarweb.com/", "oauth", "similarweb.com",
+     "Web traffic, rankings and audience data for any site or app."),
+    ("tiktok_ads", "TikTok for Business", "Marketing", "https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer-anthropic", "oauth", "tiktok.com",
+     "Create, manage and analyze TikTok ad campaigns."),
+    ("mailchimp", "Mailchimp", "Marketing", "https://ai-inc.mailchimp.com/claude/mcp/v2", "oauth", "mailchimp.com",
+     "Plan, write and save email campaigns."),
+    ("metricool", "Metricool", "Marketing", "https://ai.metricool.com/mcp", "oauth", "metricool.com",
+     "Schedule social posts and read your social analytics."),
+    ("amplitude", "Amplitude", "Data", "https://mcp.amplitude.com/mcp", "oauth", "amplitude.com",
+     "Charts, dashboards, experiments and user metrics."),
+    ("airwallex", "Airwallex", "Finance", "https://mcp.airwallex.com/mcp", "oauth", "airwallex.com",
+     "Balances, transfers, cards and billing in Airwallex."),
+    ("paypal", "PayPal", "Finance", "https://mcp.paypal.com/mcp", "oauth", "paypal.com",
+     "Invoices, orders, products and disputes."),
+    ("square", "Square", "Finance", "https://mcp.squareup.com/mcp", "oauth", "squareup.com",
+     "Payments, catalog, customers and orders in Square."),
+    ("stripe_remote", "Stripe", "Finance", "https://mcp.stripe.com/", "key", "stripe.com",
+     "Customers, payments, invoices and Stripe docs. Use a restricted API key (rk_…)."),
+    ("expensify", "Expensify", "Finance", "https://www.expensify.com/mcp", "oauth", "expensify.com",
+     "Search and analyze expenses and reports."),
+    ("ramp", "Ramp", "Finance", "https://ramp-mcp-remote.ramp.com/mcp", "oauth", "ramp.com",
+     "Spend, expenses, bills and approvals in Ramp."),
+    ("gusto", "Gusto", "Finance", "https://mcp.api.gusto.com/anthropic", "oauth", "gusto.com",
+     "Payroll, people and benefits data in Gusto."),
+    ("xero", "Xero", "Finance", "https://mcp.xero.com/mcp", "client", "xero.com",
+     "Profit and loss, cash, invoices and contacts. Needs your own Xero app's client ID."),
+    ("myob", "MYOB", "Finance", "https://mcp.myob.com/mcp", "client", "myob.com",
+     "Business finances in MYOB. Needs your own MYOB app's client ID."),
+    ("docusign", "Docusign", "Business", "https://mcp.docusign.com/mcp", "client", "docusign.com",
+     "Agreements, envelopes and templates. Needs your own Docusign app's client ID."),
+    ("vercel", "Vercel", "Developer", "https://mcp.vercel.com/", "oauth", "vercel.com",
+     "Projects, deployments and build logs on Vercel."),
+    ("cloudflare", "Cloudflare", "Developer", "https://bindings.mcp.cloudflare.com/mcp", "oauth", "cloudflare.com",
+     "Workers, KV, R2, D1 and other Cloudflare developer-platform resources."),
+    ("cloudflare_docs", "Cloudflare Docs", "Developer", "https://docs.mcp.cloudflare.com/mcp", "open", "cloudflare.com",
+     "Search Cloudflare's documentation."),
+    ("sentry_remote", "Sentry", "Developer", "https://mcp.sentry.dev/mcp", "oauth", "sentry.io",
+     "Issues, stack traces and releases from Sentry."),
+    ("githits", "GitHits", "Developer", "https://mcp.githits.com/", "oauth", "githits.com",
+     "Version-aware code examples, changelogs and dependency info for open-source packages."),
+    ("huggingface", "Hugging Face", "Developer", "https://huggingface.co/mcp", "open", "huggingface.co",
+     "Search models, datasets, papers and Spaces."),
+    ("deepwiki", "DeepWiki", "Developer", "https://mcp.deepwiki.com/mcp", "open", "deepwiki.com",
+     "Ask questions about any public GitHub repository."),
+    ("context7_remote", "Context7", "Developer", "https://mcp.context7.com/mcp", "open", "context7.com",
+     "Up-to-date library docs and code examples for your prompts."),
+    ("supabase_remote", "Supabase", "Data", "https://mcp.supabase.com/mcp", "oauth", "supabase.com",
+     "Tables, SQL, migrations and logs of your Supabase projects."),
+    ("neon", "Neon", "Data", "https://mcp.neon.tech/mcp", "oauth", "neon.tech",
+     "Serverless Postgres: projects, branches and SQL."),
+    ("exa", "Exa Search", "Browser & web", "https://mcp.exa.ai/mcp", "open", "exa.ai",
+     "Web and code search built for AI agents."),
+]
+
+AUTH_LABELS = {"open": "No sign-in", "oauth": "Sign in", "client": "Sign in (own app)", "key": "API key"}
+
+
+def _remote_config(url: str, client_file: str = "") -> Dict[str, Any]:
+    args = ["-y", "mcp-remote", url]
+    if client_file:
+        args += ["--static-oauth-client-info", f"@{client_file}"]
+    return {"command": "npx", "args": args}
+
+
+def _client_info_file(preset_id: str, values: Dict[str, Any]) -> str:
+    """mcp-remote reads a pre-registered client from a file, so the secret never
+    appears on a command line."""
+    client_id = str(values.get("client_id") or "").strip()
+    if not re.match(r"^[A-Za-z0-9._:-]{4,200}$", client_id):
+        raise ValueError("Enter the client ID of your OAuth app (letters, digits, . _ : -).")
+    info = {"client_id": client_id, "redirect_uris": [OAUTH_CALLBACK]}
+    secret = str(values.get("client_secret") or "").strip()
+    if secret:
+        info["client_secret"] = secret
+    folder = CONFIG_DIR / "mcp-oauth"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{preset_id}.json"
+    path.write_text(json.dumps(info), encoding="utf-8")
+    return str(path)
+
+
+def _remote_preset(pid: str, name: str, category: str, url: str, auth: str, domain: str, desc: str) -> Dict[str, Any]:
+    fields: List[Dict[str, Any]] = [_url_field(url)]
+    if auth == "key":
+        fields.append({"key": "token", "label": "API key", "type": "password", "required": True})
+        config = lambda v, u=url: _http(v.get("url") or u, v.get("token") or "")
+        requirements = "An API key from the service"
+    elif auth == "open":
+        config = lambda v, u=url: {"url": v.get("url") or u}
+        requirements = "Nothing to install"
+    else:
+        if auth == "client":
+            fields += [{"key": "client_id", "label": "OAuth client ID", "type": "text", "required": True,
+                        "help": f"Create an app in the service's developer console with redirect URI {OAUTH_CALLBACK}."},
+                       {"key": "client_secret", "label": "Client secret (if the app has one)", "type": "password"}]
+        config = lambda v, u=url, a=auth, p=pid: _remote_config(
+            v.get("url") or u, _client_info_file(p, v) if a == "client" else "")
+        requirements = "Node.js (npx); your account on the service"
+    return {"id": pid, "name": name, "vendor": domain, "category": category, "kind": "remote", "auth": auth,
+            "logo": domain, "description": desc, "docs": f"https://{domain}", "requirements": requirements,
+            "Fields": fields, "config": config}
+
+
+def remote_presets() -> List[Dict[str, Any]]:
+    presets = [_remote_preset(*row) for row in _R]
+    presets.append({
+        "id": "remote_custom", "name": "Any hosted MCP", "vendor": "mcp-remote", "category": "Developer",
+        "kind": "remote", "auth": "oauth", "docs": "https://github.com/geelen/mcp-remote",
+        "description": "Paste the MCP URL of any hosted service. Your browser opens to sign in on first connect.",
+        "requirements": "Node.js (npx)",
+        "Fields": [_url_field("", "MCP URL (https://…/mcp or …/sse)") | {"required": True},
+                   {"key": "name", "label": "Name", "type": "text", "default": "", "help": "Optional; shown in the list."}],
+        "config": lambda v: _remote_config(v.get("url") or ""),
+    })
+    return presets
+
+
+# What a preset needs installed, keyed by the command it runs.
+RUNTIMES: Dict[str, Dict[str, Any]] = {
+    "node": {"label": "Node.js", "exes": ["npx"], "winget": "OpenJS.NodeJS.LTS", "url": "https://nodejs.org/en/download"},
+    "uv": {"label": "uv", "exes": ["uvx"], "winget": "astral-sh.uv", "url": "https://docs.astral.sh/uv/getting-started/installation/"},
+    "docker": {"label": "Docker", "exes": ["docker"], "winget": "Docker.DockerDesktop", "url": "https://docs.docker.com/get-started/get-docker/"},
+}
+_COMMAND_RUNTIME = {"npx": "node", "node": "node", "npm": "node", "uvx": "uv", "uv": "uv", "docker": "docker"}
+
+
+# Where installers put these tools when the app's PATH does not know yet (a
+# fresh install, or winget could not create its command alias).
+_RUNTIME_DIRS = {
+    "npx": ["%ProgramFiles%/nodejs", "%APPDATA%/npm"],
+    "uvx": ["%LOCALAPPDATA%/Microsoft/WinGet/Packages/astral-sh.uv_*", "~/.local/bin", "~/.cargo/bin",
+            "%ProgramData%/chocolatey/bin"],
+    "docker": ["%ProgramFiles%/Docker/Docker/resources/bin"],
+}
+
+
+def find_runtime(exe: str) -> str:
+    """shutil.which, then the usual install folders; a hit outside PATH is added
+    to this process's PATH so the MCP servers it starts find the tool too."""
+    hit = shutil.which(exe)
+    if hit:
+        return hit
+    for pattern in _RUNTIME_DIRS.get(exe, []):
+        pattern = os.path.expanduser(os.path.expandvars(pattern))
+        for folder in sorted(Path(pattern).parent.glob(Path(pattern).name)) if "*" in pattern else [Path(pattern)]:
+            for name in (f"{exe}.exe", f"{exe}.cmd", exe):
+                candidate = folder / name
+                if candidate.is_file():
+                    os.environ["PATH"] = f"{folder}{os.pathsep}{os.environ.get('PATH', '')}"
+                    return str(candidate)
+    return ""
+
+
+def runtime_status() -> Dict[str, Dict[str, Any]]:
+    from arena import components
+    out = {}
+    for key, info in RUNTIMES.items():
+        found = next((hit for hit in (find_runtime(exe) for exe in info["exes"]) if hit), "")
+        methods = components.install_methods(key)
+        out[key] = {"label": info["label"], "found": found or "", "url": info["url"], "methods": methods,
+                    "installable": any(m in ("winget", "choco") for m in methods)}
+    return out
+
+
+def preset_needs(preset: Dict[str, Any]) -> List[str]:
+    """Runtimes the preset's command needs ([] for a plain HTTP/SSE server)."""
+    if preset.get("auth") in ("oauth", "client"):
+        return ["node"]
+    defaults = {f.get("key"): f.get("default", "") for f in preset.get("Fields", []) if isinstance(f, dict)}
+    try:
+        entry = preset["config"](defaults)
+    except Exception:
+        return []
+    command = Path(str(entry.get("command") or "")).stem.lower()
+    runtime = _COMMAND_RUNTIME.get(command)
+    return [runtime] if runtime else []
+
+
+def install_runtime(key: str, method: Optional[str] = None) -> Dict[str, Any]:
+    """Install Node.js, uv or Docker through Settings > Components' installer:
+    winget, then Chocolatey, else {"choose": [...]} so the user picks how."""
+    if key not in RUNTIMES:
+        raise ValueError(f"Unknown runtime: {key}")
+    from arena import components
+    result = components.start_install(key, method)
+    if not result.get("ok"):
+        raise ValueError(result.get("error") or f"Could not install {RUNTIMES[key]['label']}")
+    return dict(result, runtime=key, label=RUNTIMES[key]["label"])
+
+
+PRESET_LOGOS = {
+    "filesystem": "modelcontextprotocol.io", "git": "git-scm.com", "fetch": "modelcontextprotocol.io",
+    "memory": "modelcontextprotocol.io", "time": "modelcontextprotocol.io", "sequential_thinking": "modelcontextprotocol.io",
+    "everything": "modelcontextprotocol.io", "github": "github.com", "playwright": "playwright.dev",
+    "blender": "blender.org", "godot": "godotengine.org", "unity": "unity.com", "freecad": "freecad.org",
+    "ableton": "ableton.com", "figma": "figma.com", "x64dbg": "x64dbg.com", "ghidra": "ghidra-sre.org",
+    "ida": "hex-rays.com", "windows": "microsoft.com", "excel": "microsoft.com", "obsidian": "obsidian.md",
+    "notion": "notion.so", "atlassian": "atlassian.com", "chrome_devtools": "developer.chrome.com",
+    "context7": "context7.com", "brave_search": "brave.com", "postgres": "postgresql.org", "sqlite": "sqlite.org",
+    "supabase": "supabase.com", "stripe": "stripe.com", "gmail": "mail.google.com", "slack": "slack.com",
+    "discord": "discord.com", "gdrive": "drive.google.com", "gcal": "calendar.google.com", "todoist": "todoist.com",
+    "sentry": "sentry.io", "mongodb": "mongodb.com", "shopify_dev": "shopify.dev", "google_maps": "maps.google.com",
+    "home_assistant": "home-assistant.io", "magic21st": "21st.dev", "tripo": "tripo3d.ai",
+    "desktop_commander": "desktopcommander.app", "vscode": "code.visualstudio.com", "browsermcp": "browsermcp.io",
+    "firecrawl": "firecrawl.dev", "youtube_transcript": "youtube.com", "mobile": "android.com", "obs": "obsproject.com",
+    "minecraft": "minecraft.net", "telegram": "telegram.org", "n8n": "n8n.io", "airtable": "airtable.com",
+    "elevenlabs": "elevenlabs.io", "aws_docs": "aws.amazon.com", "docker_mcp": "docker.com", "kubernetes": "kubernetes.io",
+}
+
+
+def preset_display(preset_id: Optional[str]) -> Tuple[str, str]:
+    """(name, logo url) of the template a server was added from."""
+    if not preset_id:
+        return "", ""
+    for row in _R:
+        if row[0] == preset_id:
+            return row[1], preset_logo_url({"id": row[0], "logo": row[5]})
+    for preset in software_presets("."):
+        if preset["id"] == preset_id:
+            return preset["name"], preset_logo_url(preset)
+    names = {"filesystem": "Filesystem", "git": "Git", "fetch": "Fetch", "memory": "Memory", "time": "Time",
+             "sequential_thinking": "Sequential Thinking", "everything": "Everything", "github": "GitHub",
+             "playwright": "Playwright"}
+    return names.get(preset_id, ""), preset_logo_url({"id": preset_id})
+
+
+def preset_logo_url(preset: Dict[str, Any]) -> str:
+    domain = preset.get("logo") or PRESET_LOGOS.get(preset["id"], "")
+    return f"https://www.google.com/s2/favicons?domain={domain}&sz=64" if domain else ""
+
+
+def _public_preset(preset: Dict[str, Any], installed: bool,
+                   runtimes: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
+    needs = preset_needs(preset)
+    runtimes = runtimes if runtimes is not None else runtime_status()
     return {
         "id": preset["id"], "name": preset["name"], "vendor": preset.get("vendor", ""),
         "description": preset.get("description", ""), "requirements": preset.get("requirements", ""),
         "docs": preset.get("docs", ""), "Fields": preset.get("Fields", []), "installed": bool(installed),
         "category": preset.get("category", "Developer"),
+        "kind": preset.get("kind", "url" if not needs else "local"),
+        "auth": preset.get("auth", ""), "logo_url": preset_logo_url(preset),
+        "needs": needs, "missing": [r for r in needs if not runtimes.get(r, {}).get("found")],
         "detectable": preset["id"] in APP_LOCATIONS,
         "found": detect_app(preset["id"]) if preset["id"] in APP_LOCATIONS else "",
     }
@@ -605,12 +1058,21 @@ def build_preset_entry(preset_id: str, workspace: Path, values: Optional[Dict[st
     values = values or {}
     for preset in official_presets(workspace):
         if preset["id"] == preset_id:
+            name = preset_id
+            if preset.get("kind") == "remote":
+                default = next((f.get("default", "") for f in preset.get("Fields", []) if f.get("key") == "url"), "")
+                url = str(values.get("url") or default or "").strip()
+                if not _SAFE_URL_RE.match(url):
+                    raise ValueError("Enter the MCP URL, starting with https:// (no spaces, quotes or %).")
+                if preset_id == "remote_custom":
+                    host = re.sub(r"^https?://(www\.|mcp\.)?", "", url).split("/")[0].split(".")[0]
+                    name = validate_server_name(_sanitize_alias_part(values.get("name") or host))
             entry = dict(preset["config"](values))
             entry.update({
                 "description": preset.get("description", ""),
                 "x-arena-preset": preset_id,
             })
-            return preset_id, entry
+            return name, entry
     raise ValueError(f"Unknown official connector: {preset_id}")
 
 
@@ -655,13 +1117,15 @@ class ConnectorManager:
             summaries = [self._summary(server) for server in servers.values()]
         workspace = self._workspace_provider()
         installed_ids = {s.get("preset_id") for s in servers.values()}
+        runtimes = runtime_status()
         return {
             "ok": config_error is None,
             "config_path": str(self._config_path),
             "config_error": config_error,
             "servers": summaries,
-            "presets": [_public_preset(p, p["id"] in installed_ids or p["id"] in servers)
+            "presets": [_public_preset(p, p["id"] in servers or (p["id"] in installed_ids and p["id"] != "remote_custom"), runtimes)
                         for p in official_presets(workspace)],
+            "runtimes": runtimes,
             "transports": {"stdio": True, "http": True, "sse": True},
         }
 
@@ -696,6 +1160,9 @@ class ConnectorManager:
             "id": name, "name": name, "transport": server["transport"], "enabled": server["enabled"],
             "running": running, "status": status, "description": server.get("description", ""),
             "source": server.get("source", "custom"), "preset_id": server.get("preset_id"),
+            "title": preset_display(server.get("preset_id"))[0] or name,
+            "logo_url": preset_display(server.get("preset_id"))[1],
+            "hosted": any("mcp-remote" in str(a) for a in server.get("args", [])) or server["transport"] in ("http", "sse"),
             "command_display": _mask_command_display(command_parts), "cwd": server.get("cwd"),
             "env_keys": list((server.get("env") or {}).keys()), "env": mask_env(server.get("env")),
             "tools": tools, "tools_count": len(tools),
@@ -744,14 +1211,24 @@ class ConnectorManager:
             command = [expand_env_value(server["command"], lookup),
                        *[expand_env_value(arg, lookup) for arg in server.get("args", [])]]
             cwd = expand_env_value(server["cwd"]) if server.get("cwd") else str(self._workspace_provider())
-            client = McpStdioClient(command=command, env=env, cwd=cwd)
-            ok = client.start(timeout=timeout)
+        # A browser sign-in (mcp-remote) waits for the user, so give it longer, and
+        # start outside the lock: the connector list stays usable meanwhile.
+        browser_sign_in = any("mcp-remote" in str(arg) for arg in server.get("args", []))
+        if browser_sign_in and timeout < 180.0:
+            timeout = 180.0
+        client = McpStdioClient(command=command, env=env, cwd=cwd)
+        ok = client.start(timeout=timeout)
+        with self._lock:
             if ok:
                 self._clients[name] = client
                 self._signatures[name] = self._signature(server)
                 self._errors.pop(name, None)
             else:
-                self._errors[name] = client.last_error or "MCP server did not start"
+                error = client.last_error or "MCP server did not start"
+                if browser_sign_in and re.search(r"Authentication required|Browser opened|authoriz", error, re.I):
+                    error = ("Sign-in was not finished in your browser. Press Connect to open it again; "
+                             "after you approve, the connection is kept.")
+                self._errors[name] = error
             return self._summary(server)
 
     def disconnect(self, name: str) -> None:
@@ -824,7 +1301,7 @@ class ConnectorManager:
 
     def install_preset(self, preset_id: str, values: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         name, entry = build_preset_entry(preset_id, self._workspace_provider(), values or {})
-        return self.add_entry(name, entry, overwrite=False)
+        return dict(self.add_entry(name, entry, overwrite=False), name=name)
 
     def ensure_started(self, timeout: float = 30.0) -> Dict[str, Dict[str, Any]]:
         try:

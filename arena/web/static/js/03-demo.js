@@ -244,15 +244,58 @@
       { id: 'sequential_thinking', name: 'Sequential Thinking', vendor: 'Model Context Protocol', description: "Structured step-by-step reasoning.", requirements: 'Node.js (npx)', docs: 'https://github.com/modelcontextprotocol/servers/tree/main/src/sequentialthinking', Fields: [], command: 'npx -y @modelcontextprotocol/server-sequential-thinking' },
       { id: 'everything', name: "Everything (MCP demo)", vendor: 'Model Context Protocol', description: "Official test MCP server.", requirements: 'Node.js (npx)', docs: 'https://github.com/modelcontextprotocol/servers/tree/main/src/everything', Fields: [], command: 'npx -y @modelcontextprotocol/server-everything' },
       { id: 'github', name: 'GitHub', vendor: 'GitHub', description: "Official GitHub MCP: repositories, issues, pull requests, and code.", requirements: 'Docker; GitHub Personal Access Token', docs: 'https://github.com/github/github-mcp-server', Fields: [{ key: 'token', label: 'GitHub Personal Access Token', type: 'password', required: false, help: "No token is required in the demo." }, { key: 'read_only', label: "Read-only (recommended)", type: 'checkbox', default: true }], command: 'docker run -i --rm -e GITHUB_PERSONAL_ACCESS_TOKEN -e GITHUB_READ_ONLY=1 ghcr.io/github/github-mcp-server' },
-      { id: 'playwright', name: 'Playwright', vendor: 'Microsoft', description: "Official browser MCP Microsoft.", requirements: 'Node.js (npx)', docs: 'https://github.com/microsoft/playwright-mcp', Fields: [], command: 'npx -y @playwright/mcp@latest' }
+      { id: 'playwright', name: 'Playwright', vendor: 'Microsoft', description: "Official browser MCP Microsoft.", requirements: 'Node.js (npx)', docs: 'https://github.com/microsoft/playwright-mcp', Fields: [], command: 'npx -y @playwright/mcp@latest', category: 'Browser & web' },
+      { id: 'blender', name: 'Blender', vendor: 'blender-mcp (ahujasid)', category: 'Design & 3D', description: "Create and change 3D scenes, objects and materials in Blender.", requirements: 'uv (uvx); Blender with the BlenderMCP add-on', docs: 'https://github.com/ahujasid/blender-mcp', Fields: [], command: 'uvx blender-mcp', detectable: true, found: 'C:\\Program Files\\Blender Foundation\\Blender 4.5\\blender.exe' },
+      { id: 'godot', name: 'Godot', vendor: 'godot-mcp (Coding-Solo)', category: 'Design & 3D', description: "Launch the Godot editor, run projects, capture debug output and edit scenes.", requirements: 'Node.js (npx); Godot 4', docs: 'https://github.com/Coding-Solo/godot-mcp', Fields: [], command: 'npx -y @coding-solo/godot-mcp', detectable: true, found: '' },
+      { id: 'tripo', name: 'Tripo 3D', vendor: 'Tripo AI', category: 'Design & 3D', kind: 'remote', description: "Generate 3D models from text or images.", requirements: 'Node.js (npx); your account on the service', docs: 'https://studio.tripo3d.ai', Fields: [{ key: 'url', label: 'Server URL', type: 'text', default: 'https://studio.tripo3d.ai/mcp' }], command: 'npx -y mcp-remote https://studio.tripo3d.ai/mcp' },
+      { id: 'higgsfield', name: 'Higgsfield', vendor: 'Higgsfield AI', category: 'Design & 3D', kind: 'remote', description: "Generate images and cinematic video clips.", requirements: 'Node.js (npx); your account on the service', docs: 'https://higgsfield.ai', Fields: [{ key: 'url', label: 'Server URL', type: 'text', default: 'https://higgsfield.ai/mcp' }], command: 'npx -y mcp-remote https://higgsfield.ai/mcp' },
+      { id: 'linear', name: 'Linear', vendor: 'Linear', category: 'Productivity', kind: 'remote', description: "Find, create and update issues, projects and cycles.", requirements: 'Node.js (npx); your account on the service', docs: 'https://linear.app/docs/mcp', Fields: [{ key: 'url', label: 'Server URL', type: 'text', default: 'https://mcp.linear.app/mcp' }], command: 'npx -y mcp-remote https://mcp.linear.app/mcp' }
     ];
-    return presets.map((preset) => ({ ...preset, installed: installed.has(preset.id) }));
+    // A sample of the hosted catalog (the real app lists all of them).
+    [['canva', 'Canva', 'Design & 3D', 'oauth', 'canva.com'], ['notion_remote', 'Notion', 'Productivity', 'oauth', 'notion.so'],
+      ['slack_remote', 'Slack', 'Communication', 'client', 'slack.com'], ['hubspot', 'HubSpot', 'Sales & CRM', 'client', 'hubspot.com'],
+      ['shopify', 'Shopify', 'Business', 'open', 'shopify.com'], ['gmail_remote', 'Gmail', 'Communication', 'open', 'mail.google.com'],
+      ['paypal', 'PayPal', 'Finance', 'oauth', 'paypal.com'], ['stripe_remote', 'Stripe', 'Finance', 'key', 'stripe.com'],
+      ['deepwiki', 'DeepWiki', 'Developer', 'open', 'deepwiki.com'], ['zapier', 'Zapier', 'Productivity', 'oauth', 'zapier.com']
+    ].forEach(([id, name, category, auth, domain]) => presets.push({
+      id, name, category, auth, kind: 'remote', vendor: domain, description: `${name} through its hosted MCP server.`,
+      requirements: auth === 'oauth' || auth === 'client' ? 'Node.js (npx); your account on the service' : 'Nothing to install',
+      docs: `https://${domain}`, logo_url: `https://www.google.com/s2/favicons?domain=${domain}&sz=64`,
+      Fields: [{ key: 'url', label: 'Server URL', type: 'text', default: `https://${domain}/mcp` }],
+      command: auth === 'oauth' || auth === 'client' ? `npx -y mcp-remote https://${domain}/mcp` : `https://${domain}/mcp`
+    }));
+    presets.forEach((preset) => { if (preset.id === 'tripo') Object.assign(preset, { kind: 'local', auth: '', command: 'uvx tripo-mcp', requirements: 'uv (uvx); Blender with the Tripo AI add-on', Fields: [] }); });
+    presets.forEach((preset) => { if (['higgsfield', 'linear'].includes(preset.id)) preset.auth = 'oauth'; });
+    const runtimeOf = { npx: 'node', uvx: 'uv', docker: 'docker' };
+    return presets.map((preset) => {
+      const runtime = runtimeOf[preset.command.split(' ')[0]];
+      const needs = runtime ? [runtime] : [];
+      return {
+        category: 'Developer', kind: 'local', ...preset, installed: installed.has(preset.id),
+        logo_url: preset.logo_url || (DEMO_LOGOS[preset.id] ? `https://www.google.com/s2/favicons?domain=${DEMO_LOGOS[preset.id]}&sz=64` : ''),
+        needs, missing: needs.filter((key) => !DEMO_RUNTIMES[key].found)
+      };
+    });
   }
 
   function demoConnectorSummary(server) {
     const tools = Array.isArray(server.tools) ? server.tools : [];
-    return { ...demoClone(server), id: server.name, tools, tools_count: tools.length };
+    const domain = DEMO_LOGOS[server.preset_id || server.name];
+    return { ...demoClone(server), id: server.name, tools, tools_count: tools.length,
+      logo_url: domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=64` : '' };
   }
+
+  const DEMO_LOGOS = {
+    blender: 'blender.org', godot: 'godotengine.org', playwright: 'playwright.dev', github: 'github.com', git: 'git-scm.com',
+    tripo: 'tripo3d.ai', higgsfield: 'higgsfield.ai', linear: 'linear.app', filesystem: 'modelcontextprotocol.io',
+    memory: 'modelcontextprotocol.io', fetch: 'modelcontextprotocol.io', time: 'modelcontextprotocol.io',
+    sequential_thinking: 'modelcontextprotocol.io', everything: 'modelcontextprotocol.io'
+  };
+  const DEMO_RUNTIMES = {
+    node: { label: 'Node.js', found: 'C:\\Program Files\\nodejs\\npx.cmd', url: 'https://nodejs.org/en/download', installable: true },
+    uv: { label: 'uv', found: '', url: 'https://docs.astral.sh/uv/getting-started/installation/', installable: true },
+    docker: { label: 'Docker', found: '', url: 'https://docs.docker.com/get-started/get-docker/', installable: true }
+  };
 
   function demoConnectorsPayload() {
     return {
@@ -262,6 +305,7 @@
       config_error: null,
       servers: demoStore.connectors.map(demoConnectorSummary),
       presets: demoConnectorPresets(),
+      runtimes: DEMO_RUNTIMES,
       transports: { stdio: true, http: false }
     };
   }

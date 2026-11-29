@@ -457,7 +457,8 @@
     };
     void (async () => {
       try {
-        const result = await API.installComponent(id);
+        const result = await installWithChoice(name, (method) => API.installComponent(id, method));
+        if (!result) { finish(false, 'Cancelled.'); return; }
         if (result?.open_url) {
           window.open(result.open_url, '_blank', 'noopener');
           finish(false, 'The official download page opened in your browser. Install it there — Settings → Components detects it afterwards.');

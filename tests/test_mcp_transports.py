@@ -183,13 +183,15 @@ def test_stdio_args_can_reference_the_entrys_own_env(tmp_path, monkeypatch):
     assert seen["command"] == ["npx", "--api-key=sk_test_1"]
 
 
-def test_presets_build_and_have_unique_ids():
+def test_presets_build_and_have_unique_ids(tmp_path, monkeypatch):
+    monkeypatch.setattr(connectors, "CONFIG_DIR", tmp_path)
     presets = connectors.official_presets(Path("."))
     ids = [p["id"] for p in presets]
     assert len(ids) == len(set(ids)) and len(ids) >= 30
     for wanted in ("blender", "godot", "unity", "x64dbg", "ghidra", "ida", "figma", "obsidian", "notion"):
         assert wanted in ids
-    values = {"token": "t", "api_key": "k", "dsn": "postgresql://x", "site": "https://x.atlassian.net", "email": "e"}
+    values = {"token": "t", "api_key": "k", "dsn": "postgresql://x", "site": "https://x.atlassian.net", "email": "e",
+              "url": "https://mcp.example.com/mcp", "client_id": "abc123"}
     for p in presets:
         name, entry = connectors.build_preset_entry(p["id"], Path("."), values)
         server = connectors.normalize_server_entry(name, entry)

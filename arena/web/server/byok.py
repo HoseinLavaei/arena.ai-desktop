@@ -478,6 +478,17 @@ def api_providers_models(pid):
     return jsonify(dict(_providers_payload(), ok=True))
 
 
+@app.route("/api/providers/<pid>/check-models", methods=["POST"])
+def api_providers_check_models(pid):
+    try:
+        results = providers.check_models(pid)
+    except KeyError:
+        return jsonify({"error": "Provider not found"}), 404
+    except providers.ProviderError as e:
+        return jsonify({"error": str(e)}), 502
+    return jsonify(dict(_providers_payload(), ok=True, results=results))
+
+
 @app.route("/api/providers/<pid>/probe", methods=["POST"])
 def api_providers_probe(pid):
     model = str((request.get_json(silent=True) or {}).get("model") or "")

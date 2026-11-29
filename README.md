@@ -12,7 +12,7 @@
 <div align="center">
   <a href="https://github.com/PlayzAe/arena.ai-desktop/stargazers"><img src="https://img.shields.io/github/stars/PlayzAe/arena.ai-desktop?style=flat-square&color=crimson" alt="GitHub stars" /></a>
   <a href="https://github.com/PlayzAe/arena.ai-desktop/releases/latest"><img src="https://img.shields.io/github/v/release/PlayzAe/arena.ai-desktop?style=flat-square" alt="Latest release" /></a>
-  <img src="https://img.shields.io/badge/version-1.7.0-brightgreen?style=flat-square" alt="v1.5.0" />
+  <img src="https://img.shields.io/badge/version-1.8.0-brightgreen?style=flat-square" alt="v1.8.0" />
   <img src="https://img.shields.io/badge/models-400%2B-10B981?style=flat-square" alt="400+ models" />
   <img src="https://img.shields.io/badge/Platform-Windows_(macOS%20%26%20Linux%20planned)-blue?style=flat-square" alt="Platform" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT license" /></a>
@@ -32,7 +32,7 @@
 ## Contents
 
 - [Download](#download)
-- [What's new in v1.7.0](#whats-new-in-v170)
+- [What's new in v1.8.0](#whats-new-in-v180)
 - [Earlier versions](#earlier-versions)
 - [What it does](#what-it-does)
 - [How it works](#how-it-works)
@@ -43,8 +43,49 @@
 - [Limitations](#limitations)
 - [Roadmap: macOS and Linux](#roadmap-macos-and-linux)
 - [Translations](#translations)
+- [Contributing](#contributing)
 
-## What's new in v1.7.0
+## What's new in v1.8.0
+
+### Connectors and MCP servers, rebuilt
+- **Two tabs that never mix.** *Arena connectors* (Gmail, Drive, Supabase… run by arena.ai for the Arena Agent) and *MCP servers* (run by you, for the Local Agent and your own-key models). In own-key mode only MCP servers show.
+- **110 MCP templates with logos**, searchable and filtered by category and by where they run. New: the hosted servers Claude lists as connectors (Slack, Notion, Linear, Asana, Atlassian, Canva, Figma, HubSpot, Stripe, PayPal, Square, Zapier, Shopify, Gmail, Google Calendar and Drive, Cloudflare, Vercel, Supabase and more), plus Tripo 3D, Higgsfield, 21st.dev Magic, Desktop Commander, Visual Studio Code, Browser MCP (Chrome and Brave), Android devices, OBS Studio, Minecraft, Telegram, YouTube transcripts, Firecrawl, n8n, Airtable, ElevenLabs, Docker and Kubernetes.
+- **Guided setup.** Each template opens a three-step sheet: what it needs (checked live), its settings, then connect or sign in. Hosted servers sign in through your browser (`mcp-remote`), need no sign-in at all, or take an API key; the sheet says which.
+- **Setup check and one-click installs.** Node.js, uv and Docker are detected. Install uses winget, then Chocolatey; with neither, you choose PowerShell (official script) or the download page. The first-run screen offers uv and Docker too.
+- **Found on this PC.** Programs with a template (Blender, Godot, VS Code, OBS, Chrome, Brave, Telegram…) are listed first with a Set up button.
+- **How MCP servers work** explained in the sheet itself.
+
+### Your own API key
+- **Check which models work.** After you add a provider, every chat model gets one tiny request: *Works*, *Not available for this key*, *Rate-limited* or *Busy*. Models your key cannot use are hidden from the picker.
+
+### Fixes and security
+- MCP servers launched through `.cmd` shims (npx, uvx) now get every argument quoted, so a URL or setting containing `&` or `|` cannot start a second command. Unsafe characters (`"`, `%`, line breaks) are refused; hosted URLs are validated.
+- OAuth client secrets for "your own app" sign-ins are kept in a file, never on a command line.
+- Hosted MCP servers that block unknown clients (403) now work: the app sends its own User-Agent.
+- MCP servers no longer open an empty black command window.
+- Added servers show their logo and name in the Connectors panel; the details sheet lists each tool with its description.
+- A browser sign-in no longer freezes the connector list, waits up to 3 minutes, and says plainly when sign-in was not finished.
+- First run: the Arena account check no longer holds up *Get started*.
+- Account menu: the oversized arrow and the unstyled expired-session card are fixed.
+- CI: the required check is now called **Unit testing**.
+
+### Tests
+- New suites for the templates, sign-in types, installers and the cmd quoting; every test passes on Windows. Checked live: 25 MCP servers connected for real, Linear's browser sign-in opened, and with a Gemini key the model called a DeepWiki MCP tool and answered from it.
+
+<p align="center"><img src="docs/screenshots/v18-mcp-servers.png" alt="MCP servers tab: how it works, setup check and templates" width="880" /></p>
+
+| | |
+|---|---|
+| <img src="docs/screenshots/v18-arena-connectors.png" alt="Arena connectors tab" /> | <img src="docs/screenshots/v18-mcp-hosted.png" alt="Hosted MCP servers with their sign-in type" /> |
+| <img src="docs/screenshots/v18-mcp-setup.png" alt="Setup sheet for a hosted server" /> | <img src="docs/screenshots/v18-install-choice.png" alt="Choosing how to install uv" /> |
+| <img src="docs/screenshots/v18-own-key-models.png" alt="Own API key: which models work with the key" /> | <img src="docs/screenshots/v18-workspace.png" alt="Workspace with Arena connectors and MCP servers" /> |
+| <img src="docs/screenshots/v18-mcp-design-3d.png" alt="Design and 3D templates: Blender, Godot, Tripo and more" /> | <img src="docs/screenshots/v18-connectors-panel.png" alt="Connectors panel with logos" /> |
+| <img src="docs/screenshots/v18-connector-details.png" alt="An added MCP server with its tools" /> | |
+
+## Earlier versions
+
+<details>
+<summary>What was new in v1.7.0</summary>
 
 ### Use your own AI: API keys and endpoints
 - **Settings → AI providers** adds any provider with its endpoint and key: OpenAI, Google Gemini (AI Studio), OpenRouter, Anthropic (Claude), xAI (Grok), Groq, DeepSeek, Mistral, Qwen (Alibaba Cloud), Kimi (Moonshot), Z.ai (GLM), OpenCode Zen, Cerebras, Hugging Face, SambaNova, Vercel AI Gateway, Together, Fireworks, NVIDIA NIM, Perplexity, a local **Ollama** or **LM Studio**, or any **custom OpenAI-compatible** server. **Test** lists the models before you save; keys are encrypted on this computer and never shown again.
@@ -83,7 +124,7 @@
 - 65 new tests: providers (validation, key storage, capability detection, OpenAI/Gemini/Anthropic stream parsing incl. split UTF-8 and Gemini's index-less tool calls), own-key chats (mode separation, tool loop, MCP, skills, auto-compact), the local OpenAI API over real HTTP, and MCP transports against fake HTTP and legacy-SSE servers.
 - Checked live: Gemini with a real key listed 30 chat models, wrote files into a project folder, ignored "hi", and called x64dbg's `debug_get_state` over MCP (80 tools) through both HTTP and SSE transports.
 
-## Earlier versions
+</details>
 
 <details>
 <summary>What was new in v1.6.0</summary>
@@ -327,6 +368,7 @@ Arena-Desktop/
 ├── arena-cli.spec          # PyInstaller spec → Arena-Desktop.exe
 ├── requirements.txt
 ├── START_ARENA_DESKTOP.bat # one-click source launcher
+├── CONTRIBUTING.md        # how to claim an issue and open a PR
 ├── KNOWN_ISSUES.md
 ├── HANDOFF.md
 └── SECURITY_AUDIT.md
@@ -412,6 +454,17 @@ Arena Desktop is a browser wrapper with local developer tools — the same class
 ## Translations
 
 The UI is English-only right now. I'd love help translating it to other languages — if you're interested, open a PR or reach out on Discord. Priority languages: Spanish, Portuguese, Chinese, Japanese, Korean, French, German, Russian, Arabic and Hindi, but any language is welcome.
+
+## Contributing
+
+Pull requests are welcome, but **one person works on one issue at a time** so two people never build the same thing. Before you write code:
+
+1. **Find an issue.** Open issues with no assignee are free: [unclaimed issues](../../issues?q=is%3Aissue+is%3Aopen+no%3Aassignee). Issues with an assignee are taken: [claimed issues](../../issues?q=is%3Aissue+is%3Aopen+-no%3Aassignee). Don't work on those.
+2. **Claim it.** Comment `I'm working on this` on the issue and wait until a maintainer assigns it to you. No issue yet for your idea? Open one first (Bug report or Feature request).
+3. **One PR per issue.** Branch from `main`, write `Closes #<number>` in the PR, and keep unrelated changes out.
+4. **Tests must pass.** The **Unit testing** check runs every test on Windows and Linux.
+
+A claim with no update for 7 days is released so someone else can pick it up. Using an AI agent? Point it at [CONTRIBUTING.md](CONTRIBUTING.md) first: it has the same rules plus what the agent must not touch.
 
 ## Credits & license
 

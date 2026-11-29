@@ -10,6 +10,10 @@ They unlock specific features and are installed only on explicit request:
                  or the official download page.
 - Python       - local MCP servers run as Python scripts. Same deal.
 - WebView2     - the app window itself. Detection + Microsoft bootstrapper.
+- uv, Docker   - MCP servers started with uvx / docker (v1.8.0).
+
+Package installs try winget, then Chocolatey; with neither, the user picks
+PowerShell (official script, uv only) or the download page.
 
 Nothing here ever downloads or runs anything silently.
 """
@@ -89,6 +93,50 @@ def _webview2_version() -> Optional[str]:
     return None
 
 
+# How each package can be installed: winget id, Chocolatey id, official
+# PowerShell one-liner (shown in a visible window) and the download page.
+PACKAGES: Dict[str, Dict[str, str]] = {
+    "node": {"winget": "OpenJS.NodeJS.LTS", "choco": "nodejs-lts", "url": "https://nodejs.org/en/download"},
+    "python": {"winget": "Python.Python.3.12", "choco": "python312", "url": "https://www.python.org/downloads/windows/"},
+    "uv": {"winget": "astral-sh.uv", "choco": "uv", "url": "https://docs.astral.sh/uv/getting-started/installation/",
+           "script": "irm https://astral.sh/uv/install.ps1 | iex"},
+    "docker": {"winget": "Docker.DockerDesktop", "choco": "docker-desktop",
+               "url": "https://docs.docker.com/desktop/setup/install/windows-install/"},
+}
+
+
+def install_methods(cid: str) -> List[str]:
+    """Usable ways to install a package here, best first."""
+    pkg = PACKAGES.get(cid)
+    if not pkg:
+        return []
+    methods = []
+    if _is_windows():
+        if shutil.which("winget"):
+            methods.append("winget")
+        if shutil.which("choco"):
+            methods.append("choco")
+        if pkg.get("script") and (shutil.which("powershell") or shutil.which("pwsh")):
+            methods.append("powershell")
+    return methods + ["browser"]
+
+
+def _package_entry(cid: str, name: str, purpose: str, exe: Optional[str], version_args: List[str], note: str) -> Dict[str, Any]:
+    methods = install_methods(cid)
+    auto = next((m for m in methods if m in ("winget", "choco")), None)
+    sources = {"winget": f"winget ({PACKAGES[cid]['winget']})", "choco": f"Chocolatey ({PACKAGES[cid]['choco']})"}
+    return {
+        "id": cid, "name": name, "purpose": purpose,
+        "installed": exe is not None,
+        "version": _run_version([exe, *version_args], cid) if exe else None,
+        "path": exe,
+        "install_kind": auto or ("choose" if len(methods) > 1 else "link"),
+        "methods": methods,
+        "source": sources.get(auto or "", PACKAGES[cid]["url"]),
+        "note": note,
+    }
+
+
 def detect() -> List[Dict[str, Any]]:
     """Current status of every known component (cheap enough for a settings tab)."""
     cf = cloudflared_path()
@@ -96,7 +144,6 @@ def detect() -> List[Dict[str, Any]]:
     node = shutil.which("node")
     python = shutil.which("py") or shutil.which("python")
     webview2 = _webview2_version()
-    winget = bool(shutil.which("winget")) if _is_windows() else False
     return [
         {
             "id": "cloudflared", "name": "cloudflared (Cloudflare Tunnel)",
@@ -112,27 +159,16 @@ def detect() -> List[Dict[str, Any]]:
                     "cloudflared because tunnel tools are dual-use; this copy is the "
                     "official Cloudflare build and its checksum is verified.",
         },
-        {
-            "id": "node", "name": "Node.js",
-            "purpose": "Local MCP servers installed with npx (most presets).",
-            "installed": node is not None,
-            "version": _run_version([node, "--version"], "node") if node else None,
-            "path": node,
-            "install_kind": "winget" if winget else "link",
-            "source": "nodejs.org" if not winget else "winget (OpenJS.NodeJS.LTS)",
-            "note": "Only needed if you add npx-based MCP servers.",
-        },
-        {
-            "id": "python", "name": "Python",
-            "purpose": "Local MCP servers that run as Python scripts.",
-            "installed": python is not None,
-            "version": _run_version([python, "--version"], "python") if python else None,
-            "path": python,
-            "install_kind": "winget" if winget else "link",
-            "source": "python.org" if not winget else "winget (Python.Python.3.12)",
-            "note": "The app carries its own Python internally; user MCP scripts "
-                    "use the system one.",
-        },
+        _package_entry("node", "Node.js", "Local MCP servers installed with npx (most presets).",
+                       node, ["--version"], "Only needed if you add npx-based MCP servers."),
+        _package_entry("python", "Python", "Local MCP servers that run as Python scripts.", python, ["--version"],
+                       "The app carries its own Python internally; user MCP scripts use the system one."),
+        _package_entry("uv", "uv (Astral)", "MCP servers started with uvx: Git, Fetch, Blender, Tripo, Ghidra and more.",
+                       shutil.which("uvx") or shutil.which("uv"), ["--version"],
+                       "Small single tool; no administrator rights with winget or PowerShell."),
+        _package_entry("docker", "Docker Desktop", "MCP servers shipped as containers (GitHub's official server).",
+                       shutil.which("docker"), ["--version"],
+                       "Large install; needs WSL 2 and a restart. Only for Docker-based presets."),
         {
             "id": "webview2", "name": "Microsoft Edge WebView2 Runtime",
             "purpose": "Renders the app window and the arena.ai session window.",
@@ -193,6 +229,30 @@ def _install_cloudflared() -> None:
         _set_job(cid, state="error", progress=0, error=f"{type(e).__name__}: {e}")
 
 
+def _spawn_console(args: List[str]) -> None:
+    """Run an installer in its own visible console so the user sees and can answer it."""
+    flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0) if _is_windows() else 0
+    subprocess.Popen(args, creationflags=flags, close_fds=True)
+
+
+def _install_package(cid: str, method: str) -> None:
+    pkg = PACKAGES[cid]
+    try:
+        if method == "winget":
+            _spawn_console(["winget", "install", "-e", "--id", pkg["winget"],
+                            "--accept-source-agreements", "--accept-package-agreements"])
+        elif method == "choco":
+            # Chocolatey needs administrator rights: Windows shows its UAC prompt.
+            _spawn_console(["powershell", "-NoProfile", "-Command",
+                            "Start-Process choco -Verb RunAs -ArgumentList 'install','" + pkg["choco"] + "','-y'"])
+        elif method == "powershell":
+            _spawn_console(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-Command", pkg["script"]])
+        _set_job(cid, state="installer_started", progress=100, error=None,
+                 hint="Finish the installer window, then press Check again.")
+    except Exception as e:
+        _set_job(cid, state="error", progress=0, error=f"{type(e).__name__}: {e}")
+
+
 def _spawn_detached(args: List[str]) -> None:
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) if _is_windows() else 0
     subprocess.Popen(args, creationflags=flags, close_fds=True)
@@ -221,18 +281,30 @@ def _install_webview2() -> None:
         _set_job(cid, state="error", progress=0, error=f"{type(e).__name__}: {e}")
 
 
-def start_install(cid: str) -> Dict[str, Any]:
-    """Kick off installation; returns immediately with the job + optional URL action."""
+def start_install(cid: str, method: Optional[str] = None) -> Dict[str, Any]:
+    """Kick off installation; returns immediately with the job, a URL to open, or
+    {"choose": [...]} when nothing can install it without asking the user how."""
     components = {c["id"]: c for c in detect()}
     comp = components.get(cid)
     if comp is None:
         return {"ok": False, "error": f"Unknown component: {cid}"}
     if comp["installed"]:
         return {"ok": True, "already": True}
+    if cid in PACKAGES:
+        methods = comp.get("methods") or ["browser"]
+        if method is None and comp["install_kind"] in ("winget", "choco"):
+            method = comp["install_kind"]
+        if method is None:
+            if methods == ["browser"]:
+                return {"ok": True, "open_url": PACKAGES[cid]["url"]}
+            return {"ok": True, "choose": methods, "name": comp["name"], "url": PACKAGES[cid]["url"]}
+        if method not in methods:
+            return {"ok": False, "error": f"{method} is not available on this computer."}
+        if method == "browser":
+            return {"ok": True, "open_url": PACKAGES[cid]["url"]}
+        _install_package(cid, method)
+        return {"ok": True, "method": method}
     kind = comp["install_kind"]
-    if kind == "link":
-        url = NODE_DOWNLOAD_URL if cid == "node" else PYTHON_DOWNLOAD_URL
-        return {"ok": True, "open_url": url}
     if kind == "unsupported":
         return {"ok": False, "error": "Automatic installation is only supported on Windows."}
     with _lock:
@@ -244,10 +316,6 @@ def start_install(cid: str) -> Dict[str, Any]:
         threading.Thread(target=_install_cloudflared, daemon=True).start()
     elif cid == "webview2":
         threading.Thread(target=_install_webview2, daemon=True).start()
-    elif cid == "node":
-        _install_winget(cid, "OpenJS.NodeJS.LTS")
-    elif cid == "python":
-        _install_winget(cid, "Python.Python.3.12")
     else:
         return {"ok": False, "error": f"No installer for: {cid}"}
     return {"ok": True}

@@ -375,6 +375,8 @@
     },
     async getConnectors() { await sleep(110); return demoConnectorsPayload(); },
     async reloadConnectors() { await sleep(110); return demoConnectorsPayload(); },
+    async getRuntimes() { await sleep(80); return { ok: true, runtimes: DEMO_RUNTIMES }; },
+    async installRuntime(key, method) { await sleep(120); if (!method) return { ok: true, choose: ['winget', 'powershell', 'browser'], name: DEMO_RUNTIMES[key]?.label || key, url: DEMO_RUNTIMES[key]?.url }; return { ok: true, runtime: key, label: DEMO_RUNTIMES[key]?.label || key, demo: true }; },
     async openConnectorConfig() { await sleep(110); return { ok: true, path: 'C:\\Users\\Demo\\.arena-personal\\mcp.json', demo: true }; },
     async installConnectorPreset(presetId, values, connect = true) {
       await sleep(180);

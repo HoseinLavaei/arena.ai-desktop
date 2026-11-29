@@ -998,7 +998,7 @@
   // v1.7.0: Claude-style rows. One line per server: logo, name, type, status.
   // Everything else (tools, command, actions) lives in the details sheet.
   function connectorTypeLabel(server) {
-    return server.transport === 'sse' ? 'SSE' : server.transport === 'http' ? 'HTTP' : 'Local';
+    return server.hosted ? 'Hosted' : server.transport === 'sse' ? 'SSE' : server.transport === 'http' ? 'HTTP' : 'Local';
   }
 
   function connectorRow(server) {
@@ -1028,7 +1028,7 @@
       role: 'listitem', tabindex: '0', title: failed && server.error ? String(server.error) : `Open ${name}`
     },
       connectorLogoNode(server) || el('span', { class: 'mcp-initial', text: (name[0] || '?').toUpperCase() }),
-      el('span', { class: 'mcp-name', text: name }),
+      el('span', { class: 'mcp-name', text: server.title || name, title: name }),
       el('span', { class: 'mcp-type', text: connectorTypeLabel(server) }),
       status);
     const open = () => openConnectorDetails(server);
@@ -1045,17 +1045,17 @@
       el('div', { class: 'mcp-details-head' },
         connectorLogoNode(server) || el('span', { class: 'mcp-initial', text: (name[0] || '?').toUpperCase() }),
         el('div', {},
-          el('div', { class: 'mcp-details-name', text: name }),
+          el('div', { class: 'mcp-details-name', text: server.title || name }),
           el('div', { class: 'field-help', text: `${connectorTypeLabel(server)} · ${connectorStatusLabel(server)}${isConnected ? ` · ${tools.length} tools` : ''}` }))),
       server.description ? el('p', { class: 'connector-desc', text: server.description }) : null,
       server.command_display ? el('div', { class: 'connector-command', title: server.command_display, text: server.command_display }) : null,
       server.error ? el('p', { class: 'connector-error', text: String(server.error) }) : null,
       tools.length ? el('details', { class: 'byok-details' },
         el('summary', { text: `Tools (${tools.length})` }),
-        el('div', { class: 'byok-models' }, ...tools.slice(0, 300).map((tool) =>
-          el('div', { class: 'byok-model' },
-            el('span', { class: 'byok-model-name mono', text: tool.name || '' }),
-            el('span', { class: 'field-help byok-model-name', text: tool.description || '' }))))) : null,
+        el('ul', { class: 'mcp-tool-list' }, ...tools.slice(0, 300).map((tool) =>
+          el('li', {},
+            el('span', { class: 'mcp-tool-name mono', text: tool.name || '' }),
+            tool.description ? el('span', { class: 'mcp-tool-desc', text: String(tool.description).split('\n')[0].slice(0, 220) }) : null)))) : null,
       el('p', { class: 'field-help', text: 'Local MCP servers work with the Local Agent and with your own API-key models (Workspace Sync on). Arena\'s cloud connectors are separate and only work with the Arena Agent.' }));
     const act = (label, fn, message, variant = 'quiet') => ({
       label, variant,
@@ -1068,7 +1068,7 @@
         server.enabled ? `Connector ${name} off.` : `Connector ${name} on.`),
       { label: 'Delete', variant: 'danger', onClick: () => confirmDeleteConnector(server) }
     ];
-    mountModal({ title: name, subtitle: 'MCP server', content, actions });
+    mountModal({ title: server.title || name, subtitle: `MCP server · ${name}`, content, actions });
   }
 
   async function runConnectorAction(name, action, successMessage = '') {
@@ -1173,17 +1173,184 @@
     });
   }
 
+  // v1.8.0: when nothing can install a tool without asking (no winget or
+  // Chocolatey), let the user pick how. Resolves to a method id or null.
+  const INSTALL_METHODS = {
+    winget: ['winget', 'Windows Package Manager. Installs in a visible window.'],
+    choco: ['Chocolatey', 'Asks for administrator rights, then installs.'],
+    powershell: ['PowerShell', 'Runs the official install script in a visible PowerShell window.'],
+    browser: ['Download page', 'Opens the official download page so you can install it yourself.']
+  };
+
+  function chooseInstallMethod(name, methods) {
+    return new Promise((resolve) => {
+      let picked = null;
+      const list = el('div', { class: 'install-methods' }, ...methods.filter((m) => INSTALL_METHODS[m]).map((m) => el('button', {
+        type: 'button', class: 'install-method',
+        onclick: () => { picked = m; state.activeModal?.close(); }
+      }, el('strong', { text: INSTALL_METHODS[m][0] }), el('span', { text: INSTALL_METHODS[m][1] }))));
+      mountModal({
+        title: `Install ${name}`, subtitle: 'How should Arena Desktop install it?', size: 'small',
+        content: list, actions: [{ label: 'Cancel', variant: 'quiet' }],
+        onClose: () => resolve(picked)
+      });
+    });
+  }
+
+  async function installWithChoice(name, install) {
+    let result = await install(undefined);
+    if (result?.choose) {
+      const method = await chooseInstallMethod(result.name || name, result.choose);
+      if (!method) return null;
+      result = await install(method);
+    }
+    if (result?.open_url) window.open(result.open_url, '_blank', 'noopener');
+    return result;
+  }
+
+  // v1.8.0: one Connectors sheet with two tabs that never mix.
+  //  - Arena connectors: Gmail, Drive, Supabase… managed by arena.ai, Arena Agent only.
+  //  - MCP servers: templates run on this PC for the Local Agent and your own-key models.
+  function connectorRuntimes() {
+    return state.connectors?.runtimes || {};
+  }
+
+  function presetMissing(preset) {
+    const runtimes = connectorRuntimes();
+    const needs = Array.isArray(preset.needs) ? preset.needs : [];
+    if (!Object.keys(runtimes).length) return Array.isArray(preset.missing) ? preset.missing : [];
+    return needs.filter((key) => !runtimes[key]?.found);
+  }
+
+  async function refreshConnectorRuntimes() {
+    try {
+      const payload = await API.getRuntimes();
+      if (payload?.runtimes) state.connectors = { ...(state.connectors || {}), runtimes: payload.runtimes };
+    } catch (error) {
+      toast(errorMessage(error), 'error', 'Check requirements');
+    }
+  }
+
+  async function installConnectorRuntime(key, after) {
+    const runtime = connectorRuntimes()[key] || { label: key };
+    try {
+      const result = await installWithChoice(runtime.label, (method) => API.installRuntime(key, method));
+      if (result?.open_url) toast(`The ${runtime.label} download page opened. Install it, then press "Check again".`, 'info', runtime.label);
+      else if (result?.method) toast(`An installer window for ${runtime.label} opened (${result.method}). When it finishes, press "Check again".`, 'success', runtime.label);
+    } catch (error) {
+      toast(errorMessage(error), 'warning', runtime.label);
+      const url = safeUrl(runtime.url || '');
+      if (url) window.open(url, '_blank', 'noopener');
+    }
+    if (after) after();
+  }
+
+  function runtimeChip(key, onChange) {
+    const runtime = connectorRuntimes()[key] || { label: key };
+    const ok = Boolean(runtime.found);
+    return el('span', { class: `mcp-runtime${ok ? ' is-ok' : ' is-missing'}`, title: ok ? runtime.found : `${runtime.label} is not installed` },
+      iconEl(ok ? 'check' : 'info'),
+      el('span', { text: runtime.label }),
+      ok ? null : el('button', {
+        class: 'mcp-runtime-install', type: 'button',
+        onclick: () => void installConnectorRuntime(key, onChange)
+      }, el('span', { text: runtime.installable ? 'Install' : 'Get it' })));
+  }
+
+  const MCP_AUTH_LABELS = { open: 'Hosted · no sign-in', oauth: 'Hosted · sign in', client: 'Hosted · your own app', key: 'Hosted · API key' };
+
+  function runtimeSetupCard(presets, rerender) {
+    const runtimes = connectorRuntimes();
+    const keys = Object.keys(runtimes);
+    if (!keys.length) return null;
+    const ready = presets.filter((p) => !presetMissing(p).length).length;
+    const rows = keys.map((key) => {
+      const runtime = runtimes[key];
+      const usedBy = presets.filter((p) => (p.needs || []).includes(key)).length;
+      const ok = Boolean(runtime.found);
+      return el('div', { class: `mcp-check-row${ok ? ' is-ok' : ''}` },
+        el('span', { class: 'mcp-check-dot', 'aria-hidden': 'true' }),
+        el('span', { class: 'mcp-check-text' },
+          el('span', { class: 'mcp-check-name', text: runtime.label }),
+          el('span', { class: 'mcp-check-meta', title: runtime.found || '', text: ok ? 'Installed' : `Needed by ${usedBy} template${usedBy === 1 ? '' : 's'}` })),
+        ok ? null : el('button', {
+          class: 'button button-small', type: 'button',
+          onclick: () => void installConnectorRuntime(key, rerender)
+        }, el('span', { text: runtime.installable ? 'Install' : 'Download' })));
+    });
+    return el('div', { class: 'mcp-check' },
+      el('div', { class: 'mcp-check-head' },
+        el('div', {},
+          el('strong', { text: 'Setup check' }),
+          el('span', { class: 'mcp-check-summary', text: `${ready} of ${presets.length} templates are ready on this PC` })),
+        el('button', {
+          class: 'button button-small button-quiet', type: 'button',
+          onclick: async () => { await refreshConnectorRuntimes(); rerender(); }
+        }, iconEl('refresh'), el('span', { text: 'Check again' }))),
+      el('div', { class: 'mcp-check-rows' }, ...rows));
+  }
+
+  function mcpHowItWorks() {
+    const step = (n, title, text) => el('li', {}, el('span', { class: 'mcp-how-num', text: n }),
+      el('span', {}, el('strong', { text: title }), el('span', { text })));
+    return el('details', { class: 'mcp-how' },
+      el('summary', { text: 'How MCP servers work' }),
+      el('ol', { class: 'mcp-how-steps' },
+        step('1', 'Pick a template', 'Each one is an MCP server: a small program or a hosted service that gives a model new tools, like "create a Blender object" or "search my Linear issues".'),
+        step('2', 'Arena Desktop starts or reaches it', 'Local ones run on this PC with Node.js, uv or Docker. Hosted ones live at the service: no sign-in, a browser sign-in, your own app ID, or an API key.'),
+        step('3', 'Your model uses the tools', 'In the Local Agent or with your own API key and Workspace Sync on, the model sees the tools and calls them. Anything that changes things still goes through your permission mode.')),
+      el('p', { class: 'field-help', text: 'Arena connectors (the other tab) are different: arena.ai runs them in its cloud for the Arena Agent only.' }));
+  }
+
+  function presetTile(preset, onOpen) {
+    const installed = Boolean(preset.installed || connectorServersList().some((server) => server.preset_id === preset.id && preset.id !== 'remote_custom'));
+    const missing = presetMissing(preset);
+    const remote = preset.kind === 'remote';
+    const badges = el('div', { class: 'mcp-tile-badges' },
+      el('span', { class: `mcp-badge${remote ? ' is-remote' : ''}`, text: remote ? (MCP_AUTH_LABELS[preset.auth] || 'Hosted') : preset.kind === 'url' ? 'Local server' : 'Runs on this PC' }),
+      preset.detectable && preset.found ? el('span', { class: 'mcp-badge is-ok', text: 'Found on PC' }) : null,
+      missing.length ? el('span', { class: 'mcp-badge is-warn', text: `Needs ${missing.map((k) => connectorRuntimes()[k]?.label || k).join(', ')}` }) : null);
+    const tile = el('button', {
+      type: 'button', class: `mcp-tile${installed ? ' is-added' : ''}`,
+      title: installed ? `${preset.name} is already added` : `Set up ${preset.name}`,
+      onclick: () => { if (!installed) onOpen(preset); }
+    },
+      el('span', { class: 'mcp-tile-head' },
+        connectorLogoNode(preset),
+        el('span', { class: 'mcp-tile-title' },
+          el('span', { class: 'mcp-tile-name', text: preset.name }),
+          el('span', { class: 'mcp-tile-vendor', text: preset.vendor || '' })),
+        el('span', { class: `mcp-tile-action${installed ? ' is-added' : ''}`, text: installed ? 'Added' : 'Set up' })),
+      el('span', { class: 'mcp-tile-desc', text: preset.description || '' }),
+      badges);
+    return tile;
+  }
+
   function openAddConnectorModal(section = 'all') {
-    // Own-key mode never shows Arena's cloud connectors: the two MCP worlds stay apart.
-    const localOnly = section === 'local' || ownMode();
+    const arenaAllowed = !ownMode();
+    let tab = (section === 'local' || !arenaAllowed) ? 'mcp' : 'arena';
     let query = '';
     let category = 'All';
-    const wrap = el('div');
+    let kind = 'all';
+    const wrap = el('div', { class: 'connectors-sheet' });
     const render = () => {
       clear(wrap);
-      if (!localOnly) {
+      if (arenaAllowed) {
+        const tabs = el('div', { class: 'connectors-tabs', role: 'tablist' },
+          ...[['arena', 'Arena connectors'], ['mcp', 'MCP servers']].map(([id, label]) => el('button', {
+            type: 'button', role: 'tab', class: `connectors-tab${tab === id ? ' is-active' : ''}`,
+            'aria-selected': String(tab === id),
+            onclick: () => { tab = id; render(); }
+          }, el('span', { text: label }))));
+        wrap.appendChild(tabs);
+      }
+      if (tab === 'arena') renderArenaTab(); else renderMcpTab();
+    };
+
+    const renderArenaTab = () => {
       wrap.appendChild(el('h3', { class: 'modal-section-title', text: 'Official Arena connectors' }));
-      const arenaBox = el('div', { class: 'arena-connector-list' });
+      wrap.appendChild(el('p', { class: 'field-help', text: 'Managed by arena.ai. They run in Arena\'s cloud with your account and work with the Arena Agent in Agent Mode. New ones appear here automatically.' }));
+      const arenaBox = el('div', { class: 'arena-connector-list connectors-grid' });
       if (!state.authenticated) {
         arenaBox.appendChild(el('div', { class: 'connector-empty', text: "Log in to Arena to connect official connectors to your account directly from the app." }));
       } else if (state.arenaConnectorsLoading && !state.arenaConnectors) {
@@ -1192,26 +1359,39 @@
         arenaBox.append(
           el('div', { class: 'connector-empty', text: state.arenaConnectorsError }),
           el('button', { class: 'button button-small button-quiet', type: 'button', onclick: () => void loadArenaConnectors().then(render) },
-            iconEl('refresh'), el('span', { text: "Retry" }))
-        );
+            iconEl('refresh'), el('span', { text: "Retry" })));
       } else if (!arenaConnectorsList().length) {
         arenaBox.appendChild(el('div', { class: 'connector-empty', text: "Arena did not return a list of connectors for this account." }));
       } else {
         arenaConnectorsList().forEach((item) => arenaBox.appendChild(arenaConnectorRow(item)));
       }
       wrap.appendChild(arenaBox);
-      wrap.appendChild(el('p', { class: 'field-help', text: 'The catalog and statuses come live from your arena.ai account: new official connectors appear automatically. Connected connectors are available to Arena Agent here.' }));
-      }
-
       wrap.appendChild(el('div', { class: 'note-box' }, iconEl('plug'), el('span', {
-        text: "Local MCP servers run on your computer under your user rights. Their tools will appear in the local Agent; external and modifying actions still go through the permission mode."
+        text: 'Using your own API key or the Local Agent? Those use MCP servers instead: open the "MCP servers" tab.'
       })));
-      wrap.appendChild(el('h3', { class: 'modal-section-title', text: "Ready local MCP servers" }));
+    };
+
+    const renderMcpTab = () => {
+      wrap.appendChild(el('h3', { class: 'modal-section-title', text: 'Ready local MCP servers' }));
+      wrap.appendChild(el('p', { class: 'field-help', text: 'Templates for the Local Agent and your own-key models. Pick one: Arena Desktop checks what it needs, asks for any settings, then connects. Hosted ones open your browser to sign in.' }));
       const allPresets = connectorPresetsList();
+      wrap.appendChild(mcpHowItWorks());
+      const check = runtimeSetupCard(allPresets, () => void refreshConnectorRuntimes().then(render));
+      if (check) wrap.appendChild(check);
+      // Programs found on this PC that have an MCP template: one click to set up.
+      const found = allPresets.filter((p) => p.found && !p.installed);
+      if (found.length) {
+        wrap.appendChild(el('div', { class: 'mcp-found' },
+          el('span', { class: 'mcp-found-label', text: 'Found on this PC' }),
+          ...found.map((p) => el('button', {
+            type: 'button', class: 'mcp-found-item', title: p.found,
+            onclick: () => openPresetConnectorModal(p)
+          }, connectorLogoNode(p), el('span', { text: p.name }), el('span', { class: 'mcp-found-go', text: 'Set up' })))));
+      }
       const categories = ['All', ...new Set(allPresets.map((p) => p.category || 'Developer'))];
       const search = el('input', {
         class: 'input mcp-search', type: 'search', 'aria-label': 'Search MCP servers',
-        placeholder: `Search ${allPresets.length} MCP servers: Blender, Godot, x64dbg, Notion…`
+        placeholder: `Search ${allPresets.length} MCP servers: Blender, Godot, Slack, Canva, Linear…`
       });
       search.value = query;
       search.addEventListener('input', () => {
@@ -1221,47 +1401,47 @@
         again?.focus();
         again?.setSelectionRange(query.length, query.length);
       });
+      const kinds = el('div', { class: 'mcp-kinds', role: 'group', 'aria-label': 'Where it runs' },
+        ...[['all', 'All'], ['local', 'On this PC'], ['remote', 'Hosted']].map(([id, label]) => el('button', {
+          type: 'button', class: `mcp-chip${kind === id ? ' is-active' : ''}`, 'aria-pressed': String(kind === id),
+          onclick: () => { kind = id; render(); }
+        }, el('span', { text: label }))));
       const chips = el('div', { class: 'mcp-chips' }, ...categories.map((c) => el('button', {
         type: 'button', class: `mcp-chip${c === category ? ' is-active' : ''}`, 'aria-pressed': String(c === category),
         onclick: () => { category = c; render(); }
       }, el('span', { text: c }))));
-      wrap.append(search, chips);
+      wrap.append(el('div', { class: 'mcp-filter-row' }, search, kinds), chips);
       const q = query.trim().toLowerCase();
-      const grid = el('div', { class: 'connector-preset-grid' });
-      // Programs found on this PC first, then the rest.
       const presets = allPresets
         .filter((p) => (category === 'All' || (p.category || 'Developer') === category)
+          && (kind === 'all' || (kind === 'remote' ? p.kind === 'remote' : p.kind !== 'remote'))
           && (!q || `${p.name} ${p.vendor} ${p.description} ${p.category}`.toLowerCase().includes(q)))
-        .sort((a, b) => Number(Boolean(b.found)) - Number(Boolean(a.found)));
-      if (allPresets.length && !presets.length) {
-        grid.appendChild(el('div', { class: 'connector-empty', text: 'No preset matches. Add any server with "Command or URL" below.' }));
-      }
-      if (!presets.length) {
+        // Found on this PC, then ready to run, then the rest.
+        .sort((a, b) => (Number(Boolean(b.found)) - Number(Boolean(a.found)))
+          || (presetMissing(a).length - presetMissing(b).length));
+      const grid = el('div', { class: 'mcp-tile-grid' });
+      if (!allPresets.length) {
         grid.appendChild(el('div', { class: 'connector-empty', text: state.connectorsLoading ? "Loading MCP list…" : (state.connectorsError || "MCP preset list not available.") }));
+      } else if (!presets.length) {
+        grid.appendChild(el('div', { class: 'connector-empty', text: 'No template matches. Add any server with "Command or URL" below.' }));
       }
-      presets.forEach((preset) => {
-        const installed = Boolean(preset.installed || connectorServersList().some((server) => server.preset_id === preset.id || server.name === preset.id));
-        const docs = safeUrl(preset.docs || '');
-        const main = el('div', { class: 'connector-preset-main' },
-          el('div', { class: 'connector-preset-title', text: `${preset.name}${preset.vendor ? ` · ${preset.vendor}` : ''}` }),
-          el('p', { class: 'connector-preset-desc', text: preset.description || '' }),
-          preset.requirements ? el('p', { class: 'connector-preset-desc', text: `Required: ${preset.requirements}` }) : null,
-          preset.detectable ? el('p', {
-            class: `connector-preset-desc preset-found${preset.found ? ' is-found' : ''}`,
-            text: preset.found ? `✓ Found on this computer: ${preset.found}` : 'Not found in the usual install folders. Install it first (or it may live elsewhere; the connector still works once its add-on runs).'
-          }) : null,
-          docs ? el('a', { href: docs, target: '_blank', rel: 'noopener noreferrer', text: "Documentation" }) : null
-        );
-        const button = el('button', {
-          class: 'button button-small', type: 'button', disabled: installed,
-          onclick: () => openPresetConnectorModal(preset)
-        }, el('span', { text: installed ? "Added" : "Connect" }));
-        grid.appendChild(el('div', { class: `connector-preset${installed ? ' is-configured' : ''}` }, main, button));
-      });
+      presets.forEach((preset) => grid.appendChild(presetTile(preset, openPresetConnectorModal)));
       wrap.appendChild(grid);
 
-      wrap.appendChild(el('h3', { class: 'modal-section-title', text: "Add MCP" }));
-      const methods = el('div', { class: 'connector-method-cards' },
+      wrap.appendChild(el('h3', { class: 'modal-section-title', text: "Add your own" }));
+      wrap.appendChild(el('div', { class: 'connector-method-cards' },
+        el('button', {
+          class: 'connector-method-card', type: 'button',
+          onclick: () => openCliConnectorModal()
+        }, iconEl('terminal'), el('span', {},
+          el('strong', { text: "Command or URL" }),
+          el('span', { text: "npx -y @modelcontextprotocol/server-filesystem C:\\Projects, uvx mcp-server-fetch, or http://127.0.0.1:3000/mcp." }))),
+        el('button', {
+          class: 'connector-method-card', type: 'button',
+          onclick: () => { const custom = allPresets.find((p) => p.id === 'remote_custom'); if (custom) openPresetConnectorModal(custom); else openCliConnectorModal(); }
+        }, iconEl('plug'), el('span', {},
+          el('strong', { text: "Hosted MCP with sign-in" }),
+          el('span', { text: "Paste any https://…/mcp URL. Your browser opens to sign in on first connect." }))),
         el('button', {
           class: 'connector-method-card', type: 'button',
           onclick: async () => {
@@ -1270,37 +1450,26 @@
           }
         }, iconEl('braces'), el('span', {},
           el('strong', { text: "Special JSON file" }),
-          el('span', { text: "~/.arena-personal/mcp.json will open automatically. Add mcpServers and save." }))),
-        el('button', {
-          class: 'connector-method-card', type: 'button',
-          onclick: () => openCliConnectorModal()
-        }, iconEl('terminal'), el('span', {},
-          el('strong', { text: "Command or URL" }),
-          el('span', { text: "For example: npx -y @modelcontextprotocol/server-filesystem C:\\Projects , uvx mcp-server-fetch, or an MCP URL like http://127.0.0.1:3000/mcp." })))
-      );
-      wrap.appendChild(methods);
-      if (state.connectors?.config_path) {
-        wrap.appendChild(el('p', { class: 'field-help', text: `Configuration file: ${state.connectors.config_path}` }));
-      }
-      const reloadRow = el('div', { class: 'setting-actions' },
+          el('span', { text: "~/.arena-personal/mcp.json opens in your editor. Add mcpServers and save." })))));
+      wrap.appendChild(el('div', { class: 'setting-actions' },
+        state.connectors?.config_path ? el('span', { class: 'field-help', text: `Configuration file: ${state.connectors.config_path}` }) : null,
         el('button', {
           class: 'button button-small button-quiet', type: 'button',
           onclick: async () => { await loadConnectors({ reload: true }); render(); toast("MCP configuration reloaded.", 'success'); }
-        }, iconEl('refresh'), el('span', { text: "Reload mcp.json" }))
-      );
-      wrap.appendChild(reloadRow);
+        }, iconEl('refresh'), el('span', { text: "Reload mcp.json" }))));
     };
+
     addConnectorModalRender = render;
     render();
     mountModal({
-      title: localOnly ? 'Add MCP server' : 'Add connector',
-      subtitle: localOnly ? 'Ready-made presets, JSON config or a CLI command' : 'Official Arena connectors and local MCP servers',
+      title: arenaAllowed ? 'Connectors' : 'Add MCP server',
+      subtitle: arenaAllowed ? 'Arena connectors and the MCP servers you run' : 'Templates, a command or URL, or mcp.json',
       size: 'large',
       content: wrap,
       actions: [{ label: 'Close', variant: 'primary', autofocus: true }]
     });
     if (!state.connectors) void loadConnectors({ silent: true }).then(render);
-    if (!localOnly && state.authenticated && !state.arenaConnectors) void loadArenaConnectors({ silent: true }).then(render);
+    if (arenaAllowed && state.authenticated && !state.arenaConnectors) void loadArenaConnectors({ silent: true }).then(render);
   }
 
   function connectorFieldInput(field) {
@@ -1317,38 +1486,81 @@
     });
   }
 
+  // v1.8.0: setup sheet. 1 what it needs (checked live, one-click install),
+  // 2 settings, 3 how it signs in. Same Add flow and API as before.
   function openPresetConnectorModal(preset) {
     const Fields = Array.isArray(preset.Fields) ? preset.Fields : (Array.isArray(preset.fields) ? preset.fields : []);
+    const remote = preset.kind === 'remote';
     const refs = {};
-    const wrap = el('div', {},
-      el('p', { class: 'modal-copy', text: preset.description || '' }),
-      preset.requirements ? el('div', { class: 'note-box' }, iconEl('info'), el('span', { text: `Before connecting, the following must be installed: ${preset.requirements}. Arena Desktop does not install Node.js, uv, or Docker automatically.` })) : null
-    );
+    const needsBox = el('div', { class: 'mcp-setup-needs' });
+    const renderNeeds = () => {
+      clear(needsBox);
+      const needs = Array.isArray(preset.needs) ? preset.needs : [];
+      const missing = presetMissing(preset);
+      if (!needs.length && !preset.detectable) {
+        needsBox.appendChild(el('p', { class: 'field-help', text: preset.requirements ? `Needs: ${preset.requirements}` : 'Nothing to install.' }));
+      }
+      needs.forEach((key) => needsBox.appendChild(runtimeChip(key, () => void refreshConnectorRuntimes().then(renderNeeds))));
+      if (preset.detectable) {
+        needsBox.appendChild(el('span', { class: `mcp-runtime${preset.found ? ' is-ok' : ' is-missing'}`, title: preset.found || '' },
+          iconEl(preset.found ? 'check' : 'info'),
+          el('span', { text: preset.found ? `${preset.name} found` : `${preset.name} not found in the usual folders` })));
+      }
+      if (preset.requirements) needsBox.appendChild(el('p', { class: 'field-help', text: `Full requirements: ${preset.requirements}` }));
+      if (missing.length) {
+        needsBox.appendChild(el('button', {
+          class: 'button button-small button-quiet', type: 'button',
+          onclick: async () => { await refreshConnectorRuntimes(); renderNeeds(); }
+        }, iconEl('refresh'), el('span', { text: 'Check again' })));
+      }
+    };
+    renderNeeds();
+    const step = (n, title, ...body) => el('section', { class: 'mcp-setup-step' },
+      el('div', { class: 'mcp-setup-step-head' }, el('span', { class: 'mcp-setup-num', text: String(n) }), el('strong', { text: title })),
+      ...body);
+    const settings = el('div', { class: 'mcp-setup-fields' });
     Fields.forEach((field) => {
       const input = connectorFieldInput(field);
       refs[field.key] = { field, input };
       const id = `connector-field-${preset.id}-${field.key}`;
       input.id = id;
       if (field.type === 'checkbox') {
-        wrap.appendChild(el('label', { class: 'field-label', for: id }, input, el('span', { text: ` ${field.label || field.key}` })));
+        settings.appendChild(el('label', { class: 'field-label', for: id }, input, el('span', { text: ` ${field.label || field.key}` })));
       } else {
-        wrap.append(
+        settings.append(
           el('label', { class: 'field-label', for: id, text: field.label || field.key }),
           input,
-          field.help ? el('p', { class: 'field-help', text: field.help }) : null
-        );
+          ...(field.help ? [el('p', { class: 'field-help', text: field.help })] : []));
       }
     });
+    if (!Fields.length) settings.appendChild(el('p', { class: 'field-help', text: 'No settings needed.' }));
     if (preset.id === 'github') {
-      wrap.appendChild(el('div', { class: 'note-box is-warning' }, iconEl('lock'), el('span', {
+      settings.appendChild(el('div', { class: 'note-box is-warning' }, iconEl('lock'), el('span', {
         text: "If you insert the token here, it will be saved locally in ~/.arena-personal/mcp.json in plain text. It is safer to leave the field blank and set the system variable GITHUB_PERSONAL_ACCESS_TOKEN."
       })));
     }
+    const docs = safeUrl(preset.docs || '');
+    const SIGN_IN = {
+      open: `${preset.name} needs no sign-in: Arena Desktop connects to it directly.`,
+      key: `Paste an API key from ${preset.name} above. It is stored on this PC in mcp.json and sent only to ${preset.name}.`,
+      client: `${preset.name} only accepts apps it knows. Create an OAuth app in its developer console, add the redirect URI http://localhost:3334/oauth/callback, and paste the client ID above. Your browser then opens to sign in.`,
+      oauth: `Your browser opens to sign in to ${preset.name}. Sign in and approve, then come back here. If it times out, press Connect once more. The sign-in is kept in ~/.mcp-auth.`
+    };
+    const signIn = remote
+      ? el('p', { class: 'field-help', text: SIGN_IN[preset.auth] || SIGN_IN.oauth })
+      : el('p', { class: 'field-help', text: preset.detectable ? `Start ${preset.name} and its MCP add-on first, then connect.` : 'Runs on this PC under your user account. Changes still go through your permission mode.' });
     const connectNow = el('input', { type: 'checkbox', checked: true, id: `connector-connect-${preset.id}` });
-    wrap.appendChild(el('label', { class: 'field-label', for: connectNow.id }, connectNow, el('span', { text: " Connect and check immediately" })));
+    const wrap = el('div', { class: 'mcp-setup' },
+      el('div', { class: 'mcp-setup-head' }, connectorLogoNode(preset),
+        el('div', {}, el('p', { class: 'modal-copy', text: preset.description || '' }),
+          docs ? el('a', { href: docs, target: '_blank', rel: 'noopener noreferrer', text: 'Documentation' }) : null)),
+      step(1, 'What it needs', needsBox),
+      step(2, 'Settings', settings),
+      step(3, remote && preset.auth !== 'open' ? 'Sign in' : 'Connect', signIn,
+        el('label', { class: 'field-label', for: connectNow.id }, connectNow, el('span', { text: " Connect and check immediately" }))));
     mountModal({
       title: preset.name,
-      subtitle: preset.vendor ? `Ready local MCP · ${preset.vendor}` : "Ready local MCP",
+      subtitle: `${remote ? 'Hosted MCP' : 'MCP server'}${preset.vendor ? ` · ${preset.vendor}` : ''}`,
       size: 'medium',
       content: wrap,
       actions: [
@@ -1359,13 +1571,26 @@
             const values = {};
             for (const [key, ref] of Object.entries(refs)) {
               const value = ref.field.type === 'checkbox' ? Boolean(ref.input.checked) : String(ref.input.value || '').trim();
-              if (ref.field.required && !value) throw new ApiError(`Fill in the field "${ref.field.label || key}».`);
+              if (ref.field.required && !value) throw new ApiError(`Fill in the field "${ref.field.label || key}".`);
               values[key] = value;
             }
-            const payload = await API.installConnectorPreset(preset.id, values, Boolean(connectNow.checked));
+            const missing = presetMissing(preset);
+            if (missing.length && connectNow.checked) {
+              toast(`Install ${missing.map((k) => connectorRuntimes()[k]?.label || k).join(', ')} first; the server was added but not started.`, 'warning', preset.name);
+            }
+            // Browser sign-in can take minutes: add now, close this sheet, connect in the background.
+            const signIn = connectNow.checked && !missing.length && remote && ['oauth', 'client'].includes(preset.auth);
+            const payload = await API.installConnectorPreset(preset.id, values, Boolean(connectNow.checked) && !missing.length && !signIn);
             applyConnectorsPayload(payload);
             setWorkspacePanelOpen(true, { focusConnectors: true, load: false });
+            if (signIn) {
+              const name = String(payload?.name || preset.id);
+              toast(`Your browser is opening to sign in to ${preset.name}. Approve there; this row turns green when it is connected.`, 'info', preset.name);
+              void runConnectorAction(name, () => API.connectConnector(name), `${preset.name} connected.`);
+              return;
+            }
             const server = payload?.server;
+            if (missing.length) return;
             if (connectNow.checked && server?.status === 'error') toast(server.error || "Server added, but did not start.", 'warning', preset.name);
             else if (connectNow.checked) toast(`Connector ${preset.name} connected.`, 'success');
             else toast(`Connector ${preset.name} added. Click 'Connect' when you are ready.`, 'success');

@@ -36,6 +36,17 @@ def _utf8_lines(resp):
         yield buf.decode("utf-8", "replace")
 
 
+def _user_agent() -> str:
+    try:
+        from arena import __version__
+    except Exception:  # pragma: no cover
+        __version__ = "dev"
+    return f"ArenaDesktop/{__version__} (MCP client)"
+
+
+_USER_AGENT = _user_agent()
+
+
 class McpStdioClient:
     """Lightweight STDIO client for MCP servers implementing JSON-RPC 2.0."""
 
@@ -57,14 +68,28 @@ class McpStdioClient:
         self.stderr_tail: deque = deque(maxlen=30)
 
     @staticmethod
-    def _resolved_command(command: List[str]) -> List[str]:
+    def _cmd_quote(arg: str) -> str:
+        """Quote one argument for `cmd /s /c "…"`.  Inside double quotes cmd
+        treats & | < > ^ ( ) as plain text; " and % cannot be made safe there
+        (BatBadBut), so they are refused instead of being passed on."""
+        arg = str(arg)
+        if any(ch in arg for ch in '"%\r\n\x00'):
+            raise ValueError(f"MCP argument contains a character that is unsafe for a .cmd launcher (\" % or a line break): {arg[:60]}")
+        stripped = arg.rstrip("\\")
+        return '"' + stripped + "\\" * (2 * (len(arg) - len(stripped))) + '"'
+
+    @classmethod
+    def _resolved_command(cls, command: List[str]):
         if not command:
             return command
         exe = shutil.which(command[0]) or command[0]
         # npm/uv launchers on Windows are often .cmd shims.  CreateProcess
-        # cannot reliably execute those directly, so route them through cmd.
+        # cannot execute those directly, so they run through cmd, which re-parses
+        # the whole line.  Every argument is quoted so a URL or setting with
+        # `&` or `|` cannot start a second command.
         if os.name == "nt" and str(exe).lower().endswith((".cmd", ".bat")):
-            return [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(exe), *command[1:]]
+            inner = " ".join(cls._cmd_quote(part) for part in [str(exe), *command[1:]])
+            return f'{os.environ.get("COMSPEC", "cmd.exe")} /d /s /c "{inner}"'
         return [str(exe), *command[1:]]
 
     def start(self, timeout: float = 30.0) -> bool:
@@ -84,6 +109,8 @@ class McpStdioClient:
                 bufsize=1,
                 cwd=self.cwd,
                 env=self.env,
+                # The app has no console, so cmd.exe would open an empty black window.
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
             )
             self._running = True
             self._reader_thread = threading.Thread(target=self._read_loop, daemon=True)
@@ -307,6 +334,9 @@ class McpHttpClient(McpStdioClient):
 
         self.last_error = None
         self._http = requests.Session()
+        # Some hosted servers (Tripo, behind Cloudflare) refuse the default
+        # python-requests agent with HTTP 403; identify as the app instead.
+        self._http.headers["User-Agent"] = _USER_AGENT
         self._running = True
         self.process = _HttpAlive(self)
         try:

@@ -375,11 +375,12 @@ def model_info(raw: Dict[str, Any], p: Dict[str, Any]) -> Dict[str, Any]:
         tools = "likely"
     else:
         tools = "unknown"
+    available = (p.get("availability") or {}).get(mid, "unknown")
     probe = (p.get("probes") or {}).get(mid)
     if probe in ("verified", "failed"):
         tools = probe
     return {
-        "id": mid, "name": name, "kind": kind, "tools": tools,
+        "id": mid, "name": name, "kind": kind, "tools": tools, "available": available,
         "vision": ("image" in ins) if ins else bool(_VISION.search(mid)),
         "reasoning": bool(_REASONING.search(mid)),
         "context": (raw.get("context_length") or raw.get("context_window") or raw.get("max_model_len")
@@ -446,6 +447,42 @@ def refresh_models(pid: str) -> List[Dict[str, Any]]:
     return models
 
 
+def _availability(p: Dict[str, Any], model: str) -> str:
+    """One tiny request: does this key get answers from this model?"""
+    if p.get("kind") == "anthropic":
+        return "ok"
+    body = {"model": model, "messages": [{"role": "user", "content": "Reply with OK."}], "max_tokens": 8}
+    try:
+        _post(p, "/chat/completions", body, timeout=(10, 40)).close()
+        return "ok"
+    except ProviderError as e:
+        text = str(e).lower()
+        if e.status == 429:
+            return "limited"
+        if e.status in (400, 403, 404) and re.search(r"not (available|found|supported)|no longer|does not exist|"
+                                                     r"permission|access|unknown model|invalid model", text):
+            return "unavailable"
+        if e.status in (401,):
+            raise  # the key itself is wrong: stop checking
+        return "busy" if (e.status >= 500 or not e.status) else "unavailable"
+
+
+def check_models(pid: str, limit: int = 80) -> Dict[str, str]:
+    """Ping every chat model of a provider (3 at a time) and remember which ones
+    this key can use; the model picker then hides the unavailable ones."""
+    from concurrent.futures import ThreadPoolExecutor
+    p = get(pid)
+    if p is None:
+        raise KeyError(pid)
+    ids = [m["id"] for m in p.get("models") or [] if m.get("kind") == "chat"][:limit]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = dict(zip(ids, pool.map(lambda mid: _availability(p, mid), ids)))
+    availability = dict(p.get("availability") or {}, **results)
+    models = [dict(m, available=availability.get(m.get("id"), m.get("available", "unknown"))) for m in p.get("models") or []]
+    _update(pid, availability=availability, models=models)
+    return results
+
+
 def catalog() -> List[Dict[str, Any]]:
     """Chat models of every enabled provider, for the model picker."""
     out = []
@@ -454,7 +491,7 @@ def catalog() -> List[Dict[str, Any]]:
             continue
         org = PRESETS.get(p.get("preset"), {}).get("org", "")
         for m in p.get("models") or []:
-            if m.get("kind") != "chat":
+            if m.get("kind") != "chat" or m.get("available") == "unavailable":
                 continue
             out.append(dict(m, provider=p["id"], provider_name=p.get("name"), org=org,
                             uid=f"byok:{p['id']}:{m['id']}"))

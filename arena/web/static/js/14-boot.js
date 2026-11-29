@@ -653,8 +653,8 @@
         install.disabled = true;
         install.firstChild.textContent = 'Starting…';
         try {
-          const res = await API.installComponent(id);
-          if (res?.open_url) window.open(res.open_url, '_blank', 'noopener');
+          const res = await installWithChoice(label, (method) => API.installComponent(id, method));
+          if (!res) { install.disabled = false; install.firstChild.textContent = 'Install'; return; }
           install.firstChild.textContent = res?.open_url ? 'Opened download page' : 'Installer started';
         } catch (err) {
           install.disabled = false;
@@ -668,21 +668,33 @@
     offer('webview2', 'Window engine (WebView2)', 'needed to draw the app window');
     offer('node', 'Node.js', 'needed for npm / npx commands and most MCP servers');
     offer('python', 'Python', 'needed for Python scripts the agent runs');
+    offer('uv', 'uv (optional)', 'needed by MCP servers such as Git, Fetch, Blender and Ghidra');
+    offer('docker', 'Docker (optional)', 'only for container-based MCP servers; large install');
 
     // Battle mode (the default) has no model list by design, so ask for the
     // Direct-chat list to prove the arena.ai connection really works.
+    // The arena.ai window can take a while to load on first start. Check it in
+    // the background so "Get started" is not held up by it.
     const account = addStep('Arena account');
-    for (let i = 0; i < 40 && engineStarting(state.status); i += 1) {
-      await pause(500);
-      await loadStatus({ quiet: true }).catch(() => null);
-    }
-    if (!state.authenticated) {
-      account.done('Not signed in yet. Use Sign in at the bottom left.', 'warn');
+    if (ownMode()) {
+      account.done('Using your own API keys: no Arena sign-in needed.', 'ok');
     } else {
-      let count = 0;
-      try { count = modelArray(await API.getModels('text', 'direct')).length; } catch { count = 0; }
-      const who = state.email ? `Signed in as ${state.email}` : 'Signed in';
-      account.done(count ? `${who} · ${count} models available` : `${who} · model list did not load, it retries when you pick a model`, count ? 'ok' : 'warn');
+      account.row.querySelector('.setup-copy')?.appendChild(el('span', { class: 'setup-detail', text: 'Loading the arena.ai window in the background…' }));
+      void (async () => {
+        for (let i = 0; i < 40 && engineStarting(state.status); i += 1) {
+          await pause(500);
+          await loadStatus({ quiet: true }).catch(() => null);
+        }
+        account.row.querySelector('.setup-detail:last-child')?.remove();
+        if (!state.authenticated) {
+          account.done('Not signed in yet. Use Sign in at the bottom left, or use your own API key.', 'warn');
+          return;
+        }
+        let count = 0;
+        try { count = modelArray(await API.getModels('text', 'direct')).length; } catch { count = 0; }
+        const who = state.email ? `Signed in as ${state.email}` : 'Signed in';
+        account.done(count ? `${who} · ${count} models available` : `${who} · model list did not load, it retries when you pick a model`, count ? 'ok' : 'warn');
+      })();
     }
 
     finish.disabled = false;
