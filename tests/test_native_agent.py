@@ -27,19 +27,30 @@ def test_append_body_and_urls():
     assert payload["message"]["parts"][0]["text"] == "next"
     assert payload["metadata"]["enabledConnectors"] == ["notion"]
     assert payload["metadata"]["clientPlatform"] == "web"
-    assert na.out_url("https://arena.ai", "addr 1").endswith(
-        "/ai-proxy/realtime/v1/sessions/addr%201/out")
-    assert na.in_url("https://arena.ai/", "a").endswith("/sessions/a/in/append")
-    headers = na.append_headers("pat")
-    assert headers["Authorization"] == "Bearer pat" and headers["X-Part-Id"]
+    assert na.out_url("https://arena.ai", "addr 1") == "https://arena.ai/api/chat/addr%201/events"
+    assert na.in_url("https://arena.ai/", "a") == "https://arena.ai/api/chat/a/input"
     assert na.STOP_BODY == {"kind": "stop"}
+
+
+def test_agent_transport_matches_the_website():
+    # toArenaSessionUrl drops the "agent-runner:" prefix, and the website
+    # deletes Authorization and x-trigger-source before sending.
+    url = na.out_url("https://arena.ai", "agent-runner:11111111-1111-7111-8111-111111111111")
+    assert url == "https://arena.ai/api/chat/11111111-1111-7111-8111-111111111111/events"
+    for headers in (na.stream_headers("42"), na.append_headers()):
+        assert "Authorization" not in headers and "x-trigger-source" not in headers
+    assert na.append_headers()["X-Part-Id"]
+    assert na.stream_headers("42")["Last-Event-ID"] == "42"
+    # Peek-settled is for resuming only; right after a send it could cut the turn off.
+    assert "X-Peek-Settled" not in na.stream_headers("42")
+    assert na.stream_headers(peek_settled=True)["X-Peek-Settled"] == "1"
 
 
 def test_parse_bootstrap():
     boot = na.parse_bootstrap({"id": "s1", "bootstrap": {
         "sessionId": "s1", "triggerAddress": "t1", "publicAccessToken": "p1",
         "taskId": "chat-agent"}})
-    assert boot == {"session_id": "s1", "trigger_address": "t1", "pat": "p1",
+    assert boot == {"session_id": "s1", "trigger_address": "t1",
                     "task_id": "chat-agent"}
     assert na.parse_bootstrap(None)["session_id"] is None
     assert na.parse_bootstrap({"id": "s2"})["trigger_address"] is None
@@ -54,7 +65,6 @@ def test_parse_bootstrap_real_shape():
         "publicAccessToken": "pat", "ttlMs": 60000,
         "feedbackType": "check_in", "customFeedbackArm": None}})
     assert boot["session_id"] == sid and boot["trigger_address"] == sid
-    assert boot["pat"] == "pat"
 
 
 def test_new_uuid_is_v7():
@@ -81,7 +91,6 @@ def test_iter_sse_records_v1_and_batch():
     assert records[0]["id"] == "10" and records[0]["chunk"]["type"] == "text-delta"
     assert records[1]["id"] == "11"
     assert na.is_turn_complete(records[1]["chunk"])
-    assert na.refreshed_pat(records[1]) == "pat-new"
     assert na.is_control({"type": "trigger:upgrade-required"})
     assert not na.is_control({"type": "text-delta"})
 

@@ -582,6 +582,25 @@ def _evaluation_pair_message_ids(eval_id, pair_pos):
 _VOTE_VALUES = ("model_a", "model_b", "tie", "both_bad")
 
 
+def _vote_reply_message(reply):
+    """Explain a vote whose reply was not a Server Action result, or None."""
+    if not isinstance(reply, dict):
+        return None
+    status = reply.get("status")
+    if reply.get("challenge") or status == 403:
+        ENGINE.request_human_check()
+        return ("arena.ai blocked the vote until a human check is done. "
+                "Complete it in the arena.ai window, then vote again.")
+    if status == 429:
+        return "arena.ai is rate limiting votes. Wait a minute, then vote again."
+    if status in (401,):
+        return "Your Arena session has expired. Sign in again, then vote."
+    if not status:
+        return None
+    return (f"Arena did not accept the vote (HTTP {status}, {reply.get('type') or 'unknown type'}). "
+            "desktop.log has the details.")
+
+
 @app.route("/api/chats/<chat_id>/vote", methods=["POST"])
 def api_chat_vote(chat_id):
     """Cast the Battle pairwise vote on Arena and reveal the two models.
@@ -599,6 +618,8 @@ def api_chat_vote(chat_id):
     chat = _load_chat(chat_id)
     if not chat:
         return jsonify({"error": "Chat not found"}), 404
+    if chat.get("source") == "byok":
+        return _byok_vote(chat_id, chat, value)
     if chat.get("mode") not in ("battle", "side-by-side"):
         return jsonify({"error": "Voting is available only in Battle and Side by Side.",
                         "code": "unsupported_selection"}), 400
@@ -654,8 +675,10 @@ def api_chat_vote(chat_id):
         elif "captcha" in detail.lower() or "recaptcha" in detail.lower():
             friendly = "Arena asked for a human check before accepting the vote. Try again in a moment."
         else:
-            short = " ".join(detail.split())[:160]
-            friendly = f"Arena did not accept the vote: {short}"
+            friendly = _vote_reply_message((res or {}).get("reply"))
+            if not friendly:
+                short = " ".join(detail.split())[:160]
+                friendly = f"Arena did not accept the vote: {short}"
         return jsonify({"error": friendly, "code": "arena_vote"}), 502
     model_a_id, model_b_id = result.get("modelAId"), result.get("modelBId")
     revealed = {str(item.get("id")): item.get("name")

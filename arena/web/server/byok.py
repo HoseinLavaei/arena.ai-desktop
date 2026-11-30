@@ -166,8 +166,14 @@ def _byok_tool_params(args: dict) -> dict:
     return out
 
 
+_BYOK_MULTI = ("battle", "side-by-side", "merge")
+
+
 def _byok_request(data: dict, chat_id) -> bool:
     if str(data.get("model_id") or "").startswith("byok:"):
+        return True
+    # Own-key Battle picks its models itself, so the request carries no id.
+    if str(data.get("mode") or "") in _BYOK_MULTI and _own_mode():
         return True
     if isinstance(chat_id, str) and _validate_chat_id(chat_id):
         return ((_load_chat(chat_id) or {}).get("source") == "byok")
@@ -190,6 +196,9 @@ def _byok_chat(data: dict):
     if started and existing.get("source") != "byok":
         return jsonify({"error": "This chat runs on Arena. Start a new chat to use your own API key.",
                         "code": "unsupported_selection"}), 400
+    mode = str(data.get("mode") or existing.get("mode") or "direct")
+    if mode in _BYOK_MULTI:
+        return _byok_multi(data, chat_id, existing, message, mode)
     uid = str(data.get("model_id") or existing.get("model_a") or "")
     if not uid.startswith("byok:"):
         return jsonify({"error": "This chat uses your own API key. Pick one of your provider models "
@@ -457,6 +466,7 @@ def api_providers_test():
         return jsonify({"ok": False, "error": str(e)})
     chat = [m for m in models if m["kind"] == "chat"]
     return jsonify({"ok": True, "models": models, "chat_count": len(chat),
+                    "base_url": record["base_url"], "list_error": record.get("list_error", ""),
                     "tools_count": sum(1 for m in chat if m["tools"] in ("yes", "likely", "verified"))})
 
 
@@ -673,3 +683,160 @@ def _openai_server_autostart():
 
 
 _openai_server_autostart()
+
+
+_MERGE_PROMPT = ("You combine two answers to the same request into one final answer. Keep what is correct and "
+                 "specific from each, drop repetition, fix mistakes you can see, and keep the format the request "
+                 "asks for. Write only the final answer, without mentioning that there were two answers.")
+
+
+def _byok_display(uid: str) -> str:
+    pid, model = providers.parse_uid(uid)
+    prov = providers.get(pid) or {}
+    return f"{model} · {prov.get('name') or pid}"
+
+
+def _byok_battle_pair(existing: dict):
+    """A started battle keeps its pair; a new one draws two different models
+    from every enabled key that answered (or was not checked yet)."""
+    if existing.get("model_a") and existing.get("model_b"):
+        return existing["model_a"], existing["model_b"]
+    import random
+    pool = [m["uid"] for m in providers.catalog() if m.get("available") in (None, "", "ok", "unknown", "limited")]
+    if len(set(pool)) < 2:
+        return None, None
+    a, b = random.sample(sorted(set(pool)), 2)
+    return a, b
+
+
+def _byok_multi(data: dict, chat_id: str, existing: dict, message: str, mode: str):
+    """Battle, Side by Side and Merge with the user's own keys: two models
+    stream at once into lanes A and B; Merge then writes one combined answer
+    (lane M) with model A. No folder tools here: two agents editing the same
+    files at once would step on each other."""
+    import queue
+    import threading
+    if mode == "battle":
+        uid_a, uid_b = _byok_battle_pair(existing)
+        if not uid_a:
+            return jsonify({"error": "Battle needs at least two models on your keys. Add another model or "
+                                     "provider in Settings → AI providers.", "code": "unsupported_selection"}), 400
+    else:
+        uid_a = str(data.get("model_id") or existing.get("model_a") or "")
+        uid_b = str(data.get("model_id_b") or existing.get("model_b") or "")
+        if not (uid_a.startswith("byok:") and uid_b.startswith("byok:")):
+            return jsonify({"error": "Pick two of your models.", "code": "unsupported_selection"}), 400
+        if uid_a == uid_b:
+            return jsonify({"error": "Pick two different models.", "code": "unsupported_selection"}), 400
+    lanes = {}
+    for key, uid in (("a", uid_a), ("b", uid_b)):
+        try:
+            pid, model = providers.parse_uid(uid)
+        except ValueError as e:
+            return jsonify({"error": str(e), "code": "bad_request"}), 400
+        prov = providers.get(pid)
+        if prov is None or not prov.get("enabled", True):
+            return jsonify({"error": "One of the chosen providers was removed or turned off.",
+                            "code": "unsupported_selection"}), 400
+        lanes[key] = (prov, model, uid)
+    real = {"a": _byok_display(uid_a), "b": _byok_display(uid_b)}
+    shown = {"a": None, "b": None} if mode == "battle" else dict(real)
+    history = list(existing.get("messages") or [])
+    title = existing.get("title") or _smart_title(message)
+    modality = str(data.get("modality") or existing.get("modality") or "text")
+    _stop.clear()
+    _chat_stop_event(chat_id).clear()
+
+    def lane_history(key):
+        # Each model sees its own earlier answers, not the other lane's.
+        own = [dict(m, text=m.get("text_b") or "") if key == "b" and m.get("role") == "assistant" else m for m in history]
+        convo = _byok_history(own, 120000)
+        convo.append({"role": "user", "content": message})
+        return convo
+
+    def generate():
+        _tl.error = None
+        yield _sse({"type": "meta", "dual": True, "mode": mode, "modality": modality, "chat_id": chat_id,
+                    "permission_mode": _perm_mode(), "names": {k: v for k, v in shown.items() if v}, "byok": True})
+        stop_evt = getattr(_tl, "stop_event", None)
+        should_stop = lambda: _stop.is_set() or bool(stop_evt and stop_evt.is_set())  # noqa: E731
+        events = queue.Queue()
+
+        def run(key, convo):
+            prov, model, _uid = lanes[key]
+            try:
+                for kind, value in providers.stream_chat(prov, model, convo, None, should_stop):
+                    events.put((key, kind, value))
+            except providers.ProviderError as e:
+                events.put((key, "error", str(e)))
+            except Exception as e:  # noqa: BLE001 - one lane failing must not hang the other
+                events.put((key, "error", f"{type(e).__name__}: {e}"))
+            finally:
+                events.put((key, "end", None))
+
+        full = {"a": "", "b": ""}
+        reasoning = {"a": "", "b": ""}
+        errors = {}
+        for key in ("a", "b"):
+            threading.Thread(target=run, args=(key, lane_history(key)), daemon=True).start()
+        open_lanes = 2
+        while open_lanes:
+            key, kind, value = events.get()
+            if kind == "text":
+                full[key] += value
+                yield _sse({"type": "text", "model": key, "text": value})
+            elif kind == "reasoning":
+                reasoning[key] += value
+                yield _sse({"type": "reasoning", "model": key, "text": value})
+            elif kind == "error":
+                errors[key] = value
+                yield _sse({"type": "notice", "level": "warn", "text": f"Model {key.upper()}: {value}"})
+            elif kind == "end":
+                open_lanes -= 1
+        merged = ""
+        if mode == "merge" and full["a"].strip() and full["b"].strip() and not should_stop():
+            prov, model, _uid = lanes["a"]
+            ask = (f"Request:\n{message}\n\nAnswer 1:\n{full['a'].strip()}\n\nAnswer 2:\n{full['b'].strip()}")
+            try:
+                for kind, value in providers.stream_chat(prov, model, [{"role": "system", "content": _MERGE_PROMPT},
+                                                                       {"role": "user", "content": ask}], None, should_stop):
+                    if kind == "text":
+                        merged += value
+                        yield _sse({"type": "text", "model": "m", "text": value})
+            except providers.ProviderError as e:
+                yield _sse({"type": "notice", "level": "warn", "text": f"Merge failed: {e}"})
+        history.append({"role": "user", "text": message})
+        reply = {"role": "assistant", "text": full["a"].strip(), "text_b": full["b"].strip(), "names": shown}
+        if mode == "battle":
+            reply["hidden_names"] = real
+        if merged.strip():
+            reply["text_m"] = merged.strip()
+        if reasoning["a"]:
+            reply["reasoning"] = reasoning["a"]
+        if reasoning["b"]:
+            reply["reasoning_b"] = reasoning["b"]
+        if errors:
+            reply["lane_errors"] = {k: [v] for k, v in errors.items()}
+        history.append(reply)
+        _save_chat(chat_id, title=title, messages=history, mode=mode, modality=modality,
+                   model_a=uid_a, model_b=uid_b, source="byok")
+        yield _sse({"type": "done", "text_a": full["a"], "text_b": full["b"], "dual": True, "chat_id": chat_id,
+                    "history_chars": _history_chars(history), "msg_index": len(history) - 1})
+
+    return Response(stream_with_context(_sse_wrap(generate(), chat_id=chat_id, workspace_dir=None)),
+                    mimetype="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+def _byok_vote(chat_id: str, chat: dict, value: str):
+    """Own-key battles are judged on this computer: store the vote and reveal."""
+    messages = [dict(m) if isinstance(m, dict) else m for m in (chat.get("messages") or [])]
+    duals = [i for i, m in enumerate(messages) if isinstance(m, dict) and m.get("role") == "assistant" and "text_b" in m]
+    if not duals:
+        return jsonify({"error": "This chat has no paired answers to vote on.", "code": "bad_request"}), 422
+    target = duals[-1]
+    messages[target]["vote"] = value
+    for i in duals:
+        messages[i]["names"] = messages[i].get("hidden_names") or messages[i].get("names")
+    _save_chat(chat_id, title=chat.get("title") or "Chat", messages=messages, mode=chat.get("mode"),
+               modality=chat.get("modality"), model_a=chat.get("model_a"), model_b=chat.get("model_b"), source="byok")
+    return jsonify({"ok": True, "local": True, "vote": value, "names": messages[target].get("names")})

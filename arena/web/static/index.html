@@ -6,58 +6,47 @@
   <meta name="color-scheme" content="dark">
   <meta name="description" content="Arena Desktop — an unofficial local Windows client for arena.ai. A desktop interface over a local Flask + pywebview backend.">
   <title>Arena Desktop</title>
-  <link rel="stylesheet" href="/static/style.css?v=5.6.1" onerror="this.onerror=null;this.href='static/style.css?v=5.6.1'">
+  <script>try{var t=localStorage.getItem('arena.theme')||'dark';if(t==='system')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.dataset.theme=t;document.querySelector('meta[name="color-scheme"]').content=t}catch(e){}</script>
+  <link rel="stylesheet" href="/static/tokens.css?v=1.9.0" onerror="this.onerror=null;this.href='static/tokens.css?v=1.9.0'">
+  <link rel="stylesheet" href="/static/ds.css?v=1.9.0" onerror="this.onerror=null;this.href='static/ds.css?v=1.9.0'">
+  <link rel="stylesheet" href="/static/style.css?v=1.9.0" onerror="this.onerror=null;this.href='static/style.css?v=1.9.0'">
+  <link rel="stylesheet" href="/static/ui.css?v=1.9.0" onerror="this.onerror=null;this.href='static/ui.css?v=1.9.0'">
 </head>
 <body>
   <a class="skip-link" href="#prompt">Skip to the message box</a>
 
   <div class="app" id="app" data-dock="closed">
-    <aside class="sidebar" id="sidebar" aria-label="Sidebar">
-      <header class="sidebar-head">
-        <a class="brand" href="#" data-action="home" aria-label="Arena Desktop — home">
-          <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32" fill="none" focusable="false">
-              <rect x="1.25" y="1.25" width="29.5" height="29.5" rx="6" stroke="currentColor" stroke-width="1.5"/>
-              <g transform="translate(16, 16)" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="-8" y1="-6.5" x2="8" y2="-6.5"/>
-                <line x1="-6" y1="-6.5" x2="-6" y2="6.5"/>
-                <line x1="0"  y1="-6.5" x2="0"  y2="6.5"/>
-                <line x1="6"  y1="-6.5" x2="6"  y2="6.5"/>
-                <line x1="-8" y1="6.5"  x2="8"  y2="6.5"/>
-                <polyline points="-8,-6.5 0,-10.5 8,-6.5"/>
-              </g>
-            </svg>
-          </span>
-          <span class="brand-copy">
-            <span class="brand-name">Arena</span>
-            <span class="brand-sub">Desktop</span>
-          </span>
-        </a>
-        <button class="icon-button collapse-button" id="collapseSidebar" type="button" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar">
-          <span data-icon="panel-left"></span>
-        </button>
-      </header>
+    <div class="sidebar-scrim" id="sidebarScrim" hidden></div>
 
+    <aside class="sidebar" id="sidebar" aria-label="All chats">
+      <div class="sidebar-head">
+        <a class="brand" href="#" data-action="home" aria-label="Arena Desktop, home">
+          <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="currentColor" focusable="false"><path d="M4 27 12.6 5h3.1L8.6 27z"/><path d="M28 27 19.4 5h-3.1l7.1 22z"/><circle class="mark-point" cx="16" cy="21" r="2.6"/></svg></span>
+          <span class="brand-copy"><span class="brand-name">Arena Desktop</span></span>
+        </a>
+      </div>
       <div class="sidebar-primary">
         <button class="new-chat-button" id="newChatBtn" type="button" aria-label="New chat">
           <span data-icon="plus"></span>
           <span class="new-chat-label">New chat</span>
+          <kbd class="new-chat-key">Ctrl N</kbd>
         </button>
-
         <nav class="sidebar-nav" aria-label="Main sections">
-          <button class="nav-item" id="modelsNavBtn" type="button">
-            <span data-icon="layers"></span>
-            <span>Models</span>
-            <span class="nav-count" id="modelsNavCount" aria-hidden="true">—</span>
-          </button>
-          <button class="nav-item" id="searchNavBtn" type="button">
+          <button class="nav-item" id="searchNavBtn" type="button" data-tip="Search chats (Ctrl+K)">
             <span data-icon="search"></span>
-            <span>Search</span>
+            <span>Search chats</span>
           </button>
-          <button class="nav-item" id="workspacePanelNavBtn" type="button" data-action="workspace-panel">
-            <span data-icon="folder"></span>
-            <span>Workspace</span>
+          <button class="nav-item" type="button" data-action="connectors-page" id="connectorsNavBtn" data-tip="Arena connectors and MCP servers">
+            <span data-icon="plug"></span>
+            <span>Connectors</span>
+            <span class="nav-count" id="connectorsNavCount"></span>
           </button>
+          <button class="nav-item" type="button" data-action="settings" id="settingsNavBtn" data-tip="Settings (Ctrl+,)">
+            <span data-icon="settings"></span>
+            <span>Settings</span>
+          </button>
+          <button class="nav-item" id="modelsNavBtn" type="button" hidden><span data-icon="layers"></span><span>Models</span><span class="nav-count" id="modelsNavCount"></span></button>
+          <button class="nav-item" id="workspacePanelNavBtn" type="button" data-action="workspace-panel" hidden><span data-icon="folder"></span><span>Workspace</span></button>
         </nav>
       </div>
 
@@ -87,71 +76,66 @@
       </section>
 
       <footer class="sidebar-foot">
-        <div class="sidebar-tools" aria-label="Quick actions">
-          <button class="icon-button" type="button" data-action="engine-show" aria-label="Open the separate arena.ai window" title="Open the arena.ai window">
-            <span data-icon="globe"></span>
+        <button class="usage-meter" id="usageBarWrap" type="button" data-action="settings-usage" hidden>
+          <span class="usage-meter-head">
+            <span class="usage-meter-title">Daily credits</span>
+            <span class="usage-meter-pct" id="usageBarLabel"></span>
+          </span>
+          <span class="usage-bar-track"><span class="usage-bar-fill" id="usageBarFill"></span></span>
+          <span class="usage-meter-reset" id="usageBarReset"></span>
+        </button>
+        <div class="sidebar-account">
+          <button class="account-button" id="accountButton" type="button" aria-label="Profile and sign-in status">
+            <span class="avatar" id="accountAvatar" aria-hidden="true">AP</span>
+            <span class="account-copy">
+              <span class="account-name" id="accountName">Checking sign-in…</span>
+              <span class="account-state" id="accountState">Local client</span>
+            </span>
+            <span class="account-dot" id="accountDot" aria-hidden="true"></span>
           </button>
-          <button class="icon-button" type="button" data-action="workspace-panel" aria-label="Show Workspace" title="Show Workspace">
-            <span data-icon="folder"></span>
-          </button>
-          <button class="icon-button" type="button" data-action="settings" aria-label="Settings" title="Settings">
+          <button class="icon-button" type="button" data-action="settings" aria-label="Settings" title="Settings (Ctrl+,)">
             <span data-icon="settings"></span>
           </button>
-          <button class="icon-button" type="button" data-action="help" aria-label="Help and keyboard shortcuts" title="Help (F1)">
-            <span data-icon="help"></span>
-          </button>
         </div>
-
-        <button class="account-button" id="accountButton" type="button" aria-label="Profile and sign-in status">
-          <span class="avatar" id="accountAvatar" aria-hidden="true">AP</span>
-          <span class="account-copy">
-            <span class="account-name" id="accountName">Checking sign-in…</span>
-            <span class="account-state" id="accountState">Local client</span>
-          </span>
-          <span class="account-dot" id="accountDot" aria-hidden="true"></span>
-        </button>
-
         <nav class="sidebar-legal" aria-label="Arena documents">
           <a href="https://help.arena.ai/articles/5629909088-terms-of-use" target="_blank" rel="noopener noreferrer">Terms of Use</a>
           <a href="https://help.arena.ai/articles/3765052346-privacy-policy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
           <a href="https://help.arena.ai/articles/1820405001-lmarena-cookie-policy" target="_blank" rel="noopener noreferrer">Cookies</a>
         </nav>
       </footer>
-      <div class="resize-handle resize-handle-sidebar" id="sidebarResize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize. Double-click to reset." tabindex="0"></div>
     </aside>
 
-    <div class="sidebar-scrim" id="sidebarScrim" hidden></div>
-
-    <div class="main-shell">
-      <header class="topbar">
-        <div class="topbar-left">
-          <button class="icon-button mobile-menu" id="mobileMenuBtn" type="button" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">
-            <span data-icon="menu"></span>
+    <header class="topbar" id="topbar">
+      <div class="topbar-row">
+        <div class="topbar-edge topbar-edge-left">
+          <button class="icon-button collapse-button" id="collapseSidebar" type="button" aria-label="Hide the sidebar" aria-expanded="true" title="Hide the sidebar (Ctrl+B)">
+            <span data-icon="panel-left"></span>
           </button>
-          <div class="topbar-crumb">
-            <span class="eyebrow">Arena Desktop</span>
-            <span class="crumb-title" id="topbarTitle">Home</span>
-          </div>
+          <button class="icon-button mobile-menu" id="mobileMenuBtn" type="button" aria-label="All chats" aria-haspopup="dialog" aria-controls="sidebar" aria-expanded="false" title="All chats">
+            <span data-icon="message"></span>
+          </button>
+          <span class="topbar-title" id="topbarTitle">Home</span>
+          <div class="chat-meta topbar-meta" id="chatMeta"></div>
         </div>
-
-        <div class="topbar-actions">
+        <div class="topbar-edge topbar-edge-right topbar-actions">
           <span class="demo-tag" id="demoChip" hidden title="Demo data and events">
-            <span class="demo-dot" aria-hidden="true"></span> DEMO
+            <span class="demo-dot" aria-hidden="true"></span> Demo
           </span>
-          <button class="button button-quiet" type="button" id="workspacePanelTopButton" data-action="workspace-panel" aria-pressed="false">
-            <span data-icon="panel-right"></span>
-            <span class="button-label">Workspace</span>
-          </button>
-          <button class="button button-quiet topbar-engine" type="button" id="engineTopButton" data-action="engine-show">
-            <span data-icon="panel-right"></span>
-            <span class="button-label">arena.ai window</span>
+          <button class="source-badge" id="sourceBadge" type="button" data-action="settings-connection" hidden></button>
+          <button class="icon-button topbar-engine" type="button" id="engineTopButton" data-action="engine-show" aria-label="Open the separate arena.ai window" title="Open the arena.ai window">
+            <span data-icon="globe"></span>
           </button>
           <button class="icon-button" type="button" data-action="help" aria-label="Help and keyboard shortcuts" title="Help (F1)">
             <span data-icon="help"></span>
           </button>
+          <button class="icon-button" type="button" id="workspacePanelTopButton" data-action="workspace-panel" aria-label="Workspace panel" aria-pressed="false" title="Workspace">
+            <span data-icon="panel-right"></span>
+          </button>
         </div>
-      </header>
+      </div>
+    </header>
 
+    <div class="main-shell">
       <div class="system-banner" id="connectionBanner" role="alert" hidden>
         <span class="banner-icon" data-icon="wifi-off"></span>
         <div class="banner-copy">
@@ -184,33 +168,17 @@
         <button class="button button-small button-quiet" type="button" id="demoExitBtn">Exit demo</button>
       </div>
 
+      <section class="page-host" id="pageHost" aria-live="polite" hidden></section>
       <main class="main-area" id="main" tabindex="-1">
         <div class="content" id="content">
           <section class="welcome-view" id="welcomeView" aria-labelledby="welcomeTitle">
             <div class="welcome-inner">
               <div class="hero-mark" aria-hidden="true">
-                <svg viewBox="0 0 44 44" fill="none" focusable="false">
-                  <rect x="2" y="2" width="40" height="40" rx="8" stroke="currentColor" stroke-width="1.6"/>
-                  <g transform="translate(22, 22)" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-                    <line x1="-10" y1="-8" x2="10" y2="-8"/>
-                    <line x1="-7.5" y1="-8" x2="-7.5" y2="8"/>
-                    <line x1="0" y1="-8" x2="0" y2="8"/>
-                    <line x1="7.5" y1="-8" x2="7.5" y2="8"/>
-                    <line x1="-10" y1="8" x2="10" y2="8"/>
-                    <polyline points="-10,-8 0,-13 10,-8"/>
-                  </g>
-                </svg>
+                <svg viewBox="0 0 32 32" fill="currentColor" focusable="false"><path d="M4 27 12.6 5h3.1L8.6 27z"/><path d="M28 27 19.4 5h-3.1l7.1 22z"/><circle class="mark-point" cx="16" cy="21" r="2.6"/></svg>
               </div>
 
-              <h1 id="welcomeTitle">Arena <em>Desktop</em></h1>
-              <p class="hero-lede">
-                Chat with the best AI models right on your desktop: Battle, Direct,
-                Side by Side, Search and native Agent Mode — all in one window.
-              </p>
-              <p class="hero-note">
-                Unofficial personal client for arena.ai <span aria-hidden="true">·</span>
-                pick a mode below and just start typing
-              </p>
+              <h1 id="welcomeTitle">Arena Desktop</h1>
+              <p class="hero-note">Battle models side by side, or let an agent work in your folder.</p>
 
               <div class="welcome-composer-slot" id="welcomeComposerSlot"></div>
             </div>
@@ -221,7 +189,7 @@
               <div class="chat-head-copy">
                 <p class="eyebrow" id="chatEyebrow">Active chat</p>
                 <h2 id="chatTitle">New chat</h2>
-                <div class="chat-meta" id="chatMeta"></div>
+
               </div>
               <div class="chat-head-actions">
                 <button class="icon-button" type="button" id="chatSettingsButton" aria-label="Chat settings" title="Settings">
@@ -250,12 +218,6 @@
             </span>
           </div>
 
-          <div class="usage-bar-wrap" id="usageBarWrap" hidden>
-            <div class="usage-bar-track">
-              <div class="usage-bar-fill" id="usageBarFill"></div>
-            </div>
-            <span class="usage-bar-label" id="usageBarLabel"></span>
-          </div>
           <form class="composer-card" id="composerForm" novalidate>
             <div class="drop-overlay" id="dropOverlay" hidden aria-hidden="true">
               <span data-icon="plus"></span>
@@ -265,29 +227,19 @@
             <textarea id="prompt" name="message" rows="1" placeholder="Ask anything…" autocomplete="off"></textarea>
 
             <div class="attachment-strip" id="attachmentStrip" aria-label="Attached files" hidden></div>
-            <div class="model-strip" id="modelStrip" aria-label="Selected models"></div>
 
-            <div class="composer-toolbar" role="toolbar" aria-label="Request options">
-              <button class="attach-button" type="button" id="attachButton" aria-label="Attach files" title="Attach files">
-                <span data-icon="plus"></span>
-              </button>
-              <input type="file" id="fileInput" multiple hidden aria-hidden="true" tabindex="-1">
+            <div class="agent-panel" id="agentPanel" role="group" aria-label="Agent integration" hidden>
+              <div class="agent-panel-head">
+                <span class="agent-panel-title">Agent integration</span>
+                <button class="icon-button tiny" type="button" id="agentPanelClose" aria-label="Close agent integration"><span data-icon="x"></span></button>
+              </div>
+              <p class="agent-panel-label">Folder</p>
               <button class="composer-chip" type="button" id="workspaceButton" aria-haspopup="listbox" aria-expanded="false" aria-label="Workspace">
                 <span data-icon="folder"></span>
                 <span class="chip-label" id="workspaceLabel">No folder selected</span>
                 <span data-icon="chevron-down" class="chip-chevron"></span>
               </button>
-              <button class="composer-chip modality-chip" type="button" id="modalityButton" aria-haspopup="listbox" aria-expanded="false" aria-label="Work type">
-                <span data-icon="spark"></span>
-                <span class="chip-label" id="modalityLabel">Auto</span>
-                <span data-icon="chevron-down" class="chip-chevron"></span>
-              </button>
-              <button class="composer-chip mode-chip" type="button" id="modeButton" aria-haspopup="listbox" aria-expanded="false" aria-label="Mode">
-                <span data-icon="swords"></span>
-                <span class="chip-label" id="modeLabel">Battle Mode</span>
-                <span data-icon="chevron-down" class="chip-chevron"></span>
-              </button>
-              <span class="toolbar-divider" aria-hidden="true"></span>
+              <p class="agent-panel-label">Permissions</p>
               <button class="composer-chip permission-chip" type="button" id="permissionButton" aria-haspopup="listbox" aria-expanded="false">
                 <span data-icon="shield"></span>
                 <span class="chip-label" id="permissionLabel">Ask</span>
@@ -300,17 +252,43 @@
                   <span class="switch-track" aria-hidden="true"></span>
                 </span>
               </label>
+              <button class="composer-chip gateway-chip" type="button" id="gatewayChip" hidden title="Agent Gateway is ON">
+                <span data-icon="globe"></span>
+                <span class="chip-label">Gateway on</span>
+              </button>
+              <button class="composer-chip" type="button" data-action="connectors-panel">
+                <span data-icon="plug"></span>
+                <span class="chip-label">Connectors</span>
+              </button>
+            </div>
+            <div class="composer-toolbar" role="toolbar" aria-label="Request options">
+              <button class="attach-button" type="button" id="attachButton" aria-label="Attach files" title="Attach files">
+                <span data-icon="plus"></span>
+              </button>
+              <input type="file" id="fileInput" multiple hidden aria-hidden="true" tabindex="-1">
+              <button class="composer-chip modality-chip" type="button" id="modalityButton" aria-haspopup="listbox" aria-expanded="false" aria-label="Work type">
+                <span data-icon="spark"></span>
+                <span class="chip-label" id="modalityLabel">Auto</span>
+                <span data-icon="chevron-down" class="chip-chevron"></span>
+              </button>
+              <button class="composer-chip mode-chip" type="button" id="modeButton" aria-haspopup="listbox" aria-expanded="false" aria-label="Mode">
+                <span data-icon="swords"></span>
+                <span class="chip-label" id="modeLabel">Battle Mode</span>
+                <span data-icon="chevron-down" class="chip-chevron"></span>
+              </button>
               <button class="composer-chip compact-chip" type="button" id="compactButton" hidden title="Compact: continue this chat in a fresh Arena session with a summary">
                 <span data-icon="compress"></span>
                 <span class="chip-label">Compact</span>
                 <span class="compact-dot" id="compactDot" hidden aria-hidden="true"></span>
               </button>
-              <button class="composer-chip gateway-chip" type="button" id="gatewayChip" hidden title="Agent Gateway is ON">
-                <span data-icon="globe"></span>
-                <span class="chip-label">Gateway on</span>
+              <div class="toolbar-spacer"></div>
+              <div class="model-strip" id="modelStrip" aria-label="Selected models"></div>
+              <button class="composer-chip agent-integration-chip" type="button" id="agentIntegrationButton" aria-expanded="false" aria-controls="agentPanel">
+                <span data-icon="plug"></span>
+                <span class="chip-label">Agent integration</span>
+                <span class="agent-state-dot" aria-hidden="true"></span>
               </button>
               <span class="pending-permissions-badge" id="pendingPermissionsBadge" hidden></span>
-              <div class="toolbar-spacer"></div>
               <button class="stop-button" type="button" id="stopButton" hidden>
                 <span class="icon" data-icon="stop"></span>
                 <span>Stop</span>
@@ -430,6 +408,7 @@
     <div class="noscript-message">Arena Desktop needs JavaScript. Enable it in the WebView2 settings.</div>
   </noscript>
 
-  <script src="/static/app.js?v=5.6.1" defer onerror="this.onerror=null;this.src='static/app.js?v=5.6.1'"></script>
+  <script src="/static/ds.js?v=1.9.0" defer onerror="this.onerror=null;this.src='static/ds.js?v=1.9.0'"></script>
+  <script src="/static/app.js?v=1.9.0" defer onerror="this.onerror=null;this.src='static/app.js?v=1.9.0'"></script>
 </body>
 </html>

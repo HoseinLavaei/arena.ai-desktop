@@ -1,0 +1,127 @@
+/* Generated from design/tokens.json. Do not edit. */
+:root, [data-theme="dark"] {
+  --surface-0: #121210;
+  --surface-1: #191917;
+  --surface-2: #22211e;
+  --surface-3: #2c2b27;
+  --surface-4: #383632;
+  --line-subtle: #262522;
+  --line: #34332f;
+  --line-strong: #7a766c;
+  --ink: #f1efe9;
+  --ink-soft: #c6c2b8;
+  --ink-muted: #9b968c;
+  --ink-disabled: #6a665e;
+  --inverse: var(--ink);
+  --inverse-hover: #ffffff;
+  --on-inverse: #191917;
+  --laurel: #8ccf9b;
+  --laurel-strong: #b2e3bb;
+  --laurel-subtle: #1b2e20;
+  --laurel-line: #355c40;
+  --on-laurel: #0e1f12;
+  --ochre: #e6c07f;
+  --ochre-subtle: #2b2418;
+  --ochre-line: #5e4b2a;
+  --ember: #f09d93;
+  --ember-strong: #f6b8b0;
+  --ember-subtle: #301e1b;
+  --ember-line: #6a3d37;
+  --on-ember: #2a110d;
+  --sky: #a6c5ee;
+  --sky-subtle: #1a2430;
+  --lane-b-subtle: #35221a;
+  --lane-b: #f0a679;
+  --lane-a-subtle: #18233a;
+  --lane-a: #86b3f7;
+  --scrim: rgba(10, 10, 9, 0.62);
+  --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --shadow-modal: 0 24px 72px rgba(0, 0, 0, 0.56);
+}
+[data-theme="light"] {
+  --surface-0: #ebe8e1;
+  --surface-1: #f6f5f1;
+  --surface-2: #ffffff;
+  --surface-3: #efede7;
+  --surface-4: #e3e0d8;
+  --line-subtle: #ebe8e2;
+  --line: #dcd8cf;
+  --line-strong: #8d887d;
+  --ink: #1b1a17;
+  --ink-soft: #46433c;
+  --ink-muted: #64605a;
+  --ink-disabled: #aaa59a;
+  --inverse: var(--ink);
+  --inverse-hover: #34322d;
+  --on-inverse: #f6f5f1;
+  --laurel: #2b6b3b;
+  --laurel-strong: #1f5530;
+  --laurel-subtle: #e1f0e3;
+  --laurel-line: #a3cbab;
+  --on-laurel: #ffffff;
+  --ochre: #845510;
+  --ochre-subtle: #f8eedb;
+  --ochre-line: #dfc797;
+  --ember: #b0362a;
+  --ember-strong: #8f2a20;
+  --ember-subtle: #fbe8e4;
+  --ember-line: #e8b0a8;
+  --on-ember: #ffffff;
+  --sky: #2a5b98;
+  --sky-subtle: #e4edf9;
+  --lane-b-subtle: #fbe9df;
+  --lane-b: #a4471a;
+  --lane-a-subtle: #e3ecfb;
+  --lane-a: #2459b3;
+  --scrim: rgba(27, 26, 23, 0.32);
+  --shadow-float: 0 12px 32px rgba(27, 26, 23, 0.12), 0 1px 2px rgba(27, 26, 23, 0.06);
+  --shadow-modal: 0 24px 72px rgba(27, 26, 23, 0.2);
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --radius-2xl: 12px;
+  --radius-round: 999px;
+  --size-control-sm: 28px;
+  --size-control: 32px;
+  --size-control-lg: 40px;
+  --size-icon: 16px;
+  --size-icon-sm: 14px;
+  --size-header: 48px;
+  --size-sidebar: 264px;
+  --size-workspace: 340px;
+  --size-measure: 720px;
+  --z-raised: 10;
+  --z-composer: 40;
+  --z-drawer: 110;
+  --z-header: 112;
+  --z-overlay: 115;
+  --z-modal: 300;
+  --z-toast: 320;
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Bahnschrift SemiCondensed", Bahnschrift, "DIN Alternate", "Segoe UI Variable Display", system-ui, sans-serif;
+  --font-mono: "Cascadia Code", "Cascadia Mono", Consolas, "SFMono-Regular", "Liberation Mono", monospace;
+}
+.t-display { font: 350 34px/40px var(--font-display); }
+.t-headline { font: 400 22px/28px var(--font-display); }
+.t-figure { font: 500 12px/16px var(--font-display); }
+.t-wordmark { font: 600 16px/20px var(--font-display); letter-spacing: 0.01em; }
+.t-title { font: 600 15px/22px var(--font-ui); }
+.t-body-lg { font: 400 15px/24px var(--font-ui); }
+.t-body { font: 400 13px/20px var(--font-ui); }
+.t-body-strong { font: 600 13px/20px var(--font-ui); }
+.t-label { font: 600 12px/16px var(--font-ui); }
+.t-caption { font: 500 11px/16px var(--font-ui); }
+.t-code { font: 400 12px/18px var(--font-mono); }
+.t-code-sm { font: 400 11px/16px var(--font-mono); }

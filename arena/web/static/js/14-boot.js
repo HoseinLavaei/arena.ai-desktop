@@ -3,6 +3,11 @@
     els.app = $('#app');
     els.sidebar = $('#sidebar');
     els.collapseSidebar = $('#collapseSidebar');
+    els.railLeft = $('#railLeft');
+    els.railRight = $('#railRight');
+    els.agentPanel = $('#agentPanel');
+    els.agentPanelClose = $('#agentPanelClose');
+    els.agentIntegrationButton = $('#agentIntegrationButton');
     els.newChatBtn = $('#newChatBtn');
     els.modelsNavBtn = $('#modelsNavBtn');
     els.modelsNavCount = $('#modelsNavCount');
@@ -75,7 +80,6 @@
     els.modeLabel = $('#modeLabel');
     els.modalityButton = $('#modalityButton');
     els.modalityLabel = $('#modalityLabel');
-    els.sidebarResize = $('#sidebarResize');
     els.workspaceResize = $('#workspaceResize');
     els.workspaceSplitResize = $('#workspaceSplitResize');
     els.permissionButton = $('#permissionButton');
@@ -132,7 +136,7 @@
 
   function restoreSidebarPreference() {
     try {
-      const stored = localStorage.getItem('arenaPersonal.sidebarCollapsed.v4');
+      const stored = localStorage.getItem('arenaPersonal.sidebarCollapsed.v5');
       if (stored === '1') setSidebarCollapsed(true);
       else setSidebarCollapsed(false);
     } catch {
@@ -193,6 +197,7 @@
       else openMobileSidebar();
     });
     els.sidebarScrim?.addEventListener('click', closeMobileSidebar);
+    bindToolbarEvents();
     els.refreshChats?.addEventListener('click', async () => {
       if (state.chatsLoading) return;
       els.refreshChats.classList.add('is-spinning');
@@ -272,8 +277,8 @@
       try { await loadWorkspaceTree('.', { force: true }); }
       finally { els.workspaceRefreshButton.classList.remove('is-spinning'); }
     });
-    els.addConnectorButton?.addEventListener('click', () => openAddConnectorModal());
-    $('#manageConnectorsButton')?.addEventListener('click', () => openAddConnectorModal());
+    els.addConnectorButton?.addEventListener('click', () => openConnectorsPage());
+    $('#manageConnectorsButton')?.addEventListener('click', () => openConnectorsPage());
     els.openMcpJsonButton?.addEventListener('click', async () => {
       const path = await openConnectorConfig({ silent: true });
       if (path) openConnectorJsonOpenedModal(path);
@@ -361,7 +366,6 @@
     document.addEventListener('keydown', handleGlobalKeydown);
     window.addEventListener('resize', () => {
       closePopover(false);
-      if (!window.matchMedia('(max-width: 900px)').matches) closeMobileSidebar();
     });
     window.addEventListener('offline', () => {
       state.networkOffline = true;
@@ -435,6 +439,13 @@
         case 'account':
         case 'settings-connection':
           openSettings('connection');
+          break;
+        case 'settings-usage':
+          openSettings('usage');
+          break;
+        case 'connectors-page':
+          openConnectorsPage();
+          closeMobileSidebar();
           break;
         case 'help':
           openHelp();
@@ -563,13 +574,22 @@
       openHelp();
       return;
     }
+    if (event.key === 'Escape' && els.app?.dataset.page && !state.activeModal && !document.querySelector('.popover:not([hidden])')) {
+      closePage();
+      return;
+    }
     if (event.key === 'Escape') {
       if (state.activeModal) return;
       if (activePopover) {
         closePopover();
         return;
       }
-      if (window.matchMedia('(max-width: 900px)').matches) closeMobileSidebar();
+      if (els.agentPanel && !els.agentPanel.hidden) {
+        setAgentPanelOpen(false);
+        els.agentIntegrationButton?.focus();
+        return;
+      }
+      closeMobileSidebar();
       if (!els.chatSearchWrap?.hidden) setChatSearchVisible(false);
       return;
     }
@@ -587,6 +607,12 @@
     } else if (key === 'n') {
       event.preventDefault();
       void createNewChat();
+    } else if (key === 'b' && !event.shiftKey) {
+      event.preventDefault();
+      setSidebarCollapsed(!state.sidebarCollapsed);
+    } else if (event.key === ',') {
+      event.preventDefault();
+      openSettings();
     } else if (event.key === '/') {
       event.preventDefault();
       focusComposer();
@@ -687,7 +713,7 @@
         }
         account.row.querySelector('.setup-detail:last-child')?.remove();
         if (!state.authenticated) {
-          account.done('Not signed in yet. Use Sign in at the bottom left, or use your own API key.', 'warn');
+          account.done('Not signed in yet. Use Sign in at the top right, or add your own API key in Settings → AI providers.', 'warn');
           return;
         }
         let count = 0;
@@ -699,7 +725,7 @@
 
     finish.disabled = false;
     finish.firstChild.textContent = 'Get started';
-    playChime(doneAudio || (primeDoneAudio(), doneAudio) || { state: 'closed' });
+    if (soundStyle() !== 'off') playDoneSound(doneAudio || (primeDoneAudio(), doneAudio) || { state: 'closed' }, 'chime');
     finish.focus();
     await new Promise((resolve) => finish.addEventListener('click', resolve, { once: true }));
     try { await API.saveSettings({ setup_done: true }); } catch { /* shown again next launch */ }
@@ -736,6 +762,7 @@
     loadUnreadDone();
     cacheElements();
     hydrateIcons();
+    (window.requestIdleCallback || setTimeout)(() => { void loadBrandIcons(); });
     ensureBypassWarning();
     setupNativeBridge();
     restoreSidebarPreference();
@@ -767,8 +794,9 @@
       const status = await loadStatus({ initial: true });
       if (status) {
         await loadByok();
-        // Own-key mode lives in Direct only.
-        if (ownMode() && state.mode !== 'direct') {
+        updateAccountUI();
+        // Own-key mode has no Agent Mode (it runs on arena.ai); Merge is own-key only.
+        if ((ownMode() && state.mode === 'agent') || (!ownMode() && state.mode === 'merge')) {
           await changeMode('direct').catch(() => undefined);
         }
         await Promise.allSettled([

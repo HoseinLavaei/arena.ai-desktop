@@ -267,7 +267,7 @@
       );
     };
 
-    if (mode === 'side-by-side') {
+    if (twoModels(mode)) {
       els.modelStrip.append(modelButton('a', state.modelAId), modelButton('b', state.modelBId));
     } else {
       els.modelStrip.appendChild(modelButton('a', state.modelAId));
@@ -305,7 +305,7 @@
     els.contextModel.hidden = isAgent;
     if (state.mode === 'battle') {
       els.contextModel.textContent = 'Arena selects 2 models';
-    } else if (state.mode === 'side-by-side') {
+    } else if (twoModels()) {
       els.contextModel.textContent = `${currentModelA()?.name || 'A not selected'} ↔ ${currentModelB()?.name || 'B not selected'}`;
     } else if (!isAgent) {
       els.contextModel.textContent = (state.mode === 'direct' && state.fanoutModels?.length >= 2)
@@ -326,6 +326,7 @@
     const permission = permissionMeta(state.permissionMode);
     if (els.permissionLabel) els.permissionLabel.textContent = permission.short;
     els.permissionButton?.classList.toggle('is-danger', state.permissionMode === 'bypassPermissions');
+    syncAgentButton();
     els.permissionButton?.setAttribute('title', permission.desc);
     if (els.workspaceLabel) {
       els.workspaceLabel.textContent = state.workspace ? workspaceName() : "Choose folder";
@@ -409,6 +410,14 @@
     els.modeButton.disabled = busy;
     els.modalityButton.disabled = busy || state.mode === 'agent';
     els.permissionButton.disabled = busy || transitions;
+    // A started chat keeps the folder it began in; changing it mid-work moves the agent elsewhere.
+    if (els.workspaceButton) {
+      const folderLocked = busy || (chatLocked() && Boolean(state.workspace));
+      els.workspaceButton.disabled = folderLocked;
+      els.workspaceButton.setAttribute('data-tip', folderLocked
+        ? (busy ? 'Wait for the reply to finish' : 'This chat works in this folder. Start a new chat for another one.')
+        : 'Folder the agent and Workspace Sync work in');
+    }
     $$('[data-model-picker]', els.modelStrip || document).forEach((button) => { button.disabled = busy; });
     ensureBypassWarning();
   }
@@ -490,7 +499,7 @@
         if (els.bannerDemo) els.bannerDemo.hidden = state.demo;
       }
     }
-    if (els.topbarTitle) els.topbarTitle.textContent = currentViewTitle();
+    if (els.topbarTitle && !els.app?.dataset.page) els.topbarTitle.textContent = currentViewTitle();
   }
 
   function updateAccountUI() {
@@ -516,6 +525,22 @@
       sub = state.serverError ? 'Check the local backend' : state.loginPending ? 'Waiting for sign-in…' : 'Sign in to continue';
       avatarClass = 'is-anonymous';
     }
+    // Own-key mode and the arena.ai account never mix, so the footer and the
+    // header badge always say which one is answering.
+    const own = ownMode();
+    if (own) {
+      const count = (state.byok?.models || []).length;
+      name = state.authenticated ? name : 'Own API keys';
+      sub = `Own API key · ${count} model${count === 1 ? '' : 's'}`;
+    }
+    const badge = els.sourceBadge || (els.sourceBadge = document.getElementById('sourceBadge'));
+    if (badge) {
+      badge.hidden = state.demo;
+      badge.dataset.source = own ? 'byok' : state.authenticated ? 'arena' : 'none';
+      badge.textContent = own ? 'Own API key' : state.authenticated ? 'arena.ai account' : 'Not signed in';
+      badge.title = own ? 'Answers come from your own API keys. Nothing goes to arena.ai.'
+        : state.authenticated ? 'Answers come from your arena.ai account.' : 'Sign in to arena.ai or add your own API key.';
+    }
     if (els.accountName) els.accountName.textContent = name;
     if (els.accountState) els.accountState.textContent = sub;
     if (els.accountAvatar) {
@@ -533,6 +558,7 @@
       els.accountDot.classList.toggle('is-error', Boolean(state.serverError) || Boolean(state.status?.session_error));
     }
     if (els.accountButton) {
+      els.accountButton.classList.toggle('is-signed-out', !state.authenticated && !state.serverError);
       els.accountButton.setAttribute('aria-label', `Profile: ${name}. ${sub}. Open accounts`);
       els.accountButton.setAttribute('aria-haspopup', 'menu');
     }
@@ -730,7 +756,7 @@
               text: item.text_b || '',
               reasoning: item.reasoning_b || '',
               sources: undefined,
-              media: undefined,
+              media: item.media_b,
               media_choices: undefined,
               mediaChoices: undefined,
               tools: undefined,
@@ -741,6 +767,11 @@
               model_name: item.names?.b || null,
               error: null
             }, 'b');
+          }
+          if (item.text_m) {
+            addLane({ ...item, content: undefined, text: item.text_m, reasoning: '', sources: undefined, media: undefined,
+              tools: undefined, artifacts: undefined, permissions: undefined, notices: undefined, errors: undefined,
+              model_name: 'Merged answer', error: null }, 'm');
           }
           if (item.error) current.error = textValue(item.error);
           current.msgEnd = messages.indexOf(item);
@@ -1086,8 +1117,12 @@
 
   async function changeMode(nextMode) {
     if (!VALID_MODES.includes(nextMode) || nextMode === state.mode) return true;
-    if (ownMode() && nextMode !== 'direct') {
-      toast('Your own API keys chat in Direct mode. For Battle, Side by Side, Agent or Code, switch to Arena.ai in Settings → AI providers.', 'info', 'Own API keys');
+    if (ownMode() && nextMode === 'agent') {
+      toast('Agent Mode runs on arena.ai. With your own keys, use Direct with Workspace Sync on: the model works in your folder.', 'info', 'Own API keys');
+      return false;
+    }
+    if (!ownMode() && nextMode === 'merge') {
+      toast('Merge is for your own API keys. Switch in Settings → AI providers.', 'info', 'Merge');
       return false;
     }
     if (state.generating) {
@@ -1249,7 +1284,7 @@
     } else {
       state.modelAId = modelId;
     }
-    if (state.mode === 'side-by-side' && lane === 'a' && String(state.modelBId) === String(modelId)) {
+    if (twoModels() && lane === 'a' && String(state.modelBId) === String(modelId)) {
       const candidate = state.models.find((item) => String(item.id) !== String(modelId));
       state.modelBId = candidate?.id || null;
     }

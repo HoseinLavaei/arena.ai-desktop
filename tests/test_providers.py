@@ -311,3 +311,26 @@ def test_probe_does_not_blame_the_model_for_a_bad_key(monkeypatch):
     with pytest.raises(providers.ProviderError):
         providers.probe_tools("openai", "m1")
     assert "m1" not in providers.get("openai")["probes"]
+
+
+def test_bare_host_is_retried_as_v1_and_the_failure_is_reported(monkeypatch):
+    from arena import providers
+
+    class _Reply:
+        def json(self):
+            return {"data": [{"id": "deepseek-v4.1-flash"}]}
+
+    def fake_get(p, path):
+        if not p["base_url"].endswith("/v1"):
+            raise providers.ProviderError("Endpoint or model not found (HTTP 404).")
+        return _Reply()
+
+    monkeypatch.setattr(providers, "_get", fake_get)
+    record = {"preset": "custom", "kind": "openai", "base_url": "http://host.test", "manual_models": []}
+    assert [m["id"] for m in providers.fetch_models(record)] == ["deepseek-v4.1-flash"]
+    assert record["base_url"] == "http://host.test/v1" and record["list_error"] == ""
+
+    # A path the user typed is never rewritten, and typed ids no longer hide the failure.
+    record = {"preset": "custom", "kind": "openai", "base_url": "http://host.test/api", "manual_models": ["m1"]}
+    assert [m["id"] for m in providers.fetch_models(record)] == ["m1"]
+    assert record["base_url"] == "http://host.test/api" and "404" in record["list_error"]

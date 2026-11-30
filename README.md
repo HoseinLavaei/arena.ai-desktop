@@ -12,14 +12,14 @@
 <div align="center">
   <a href="https://github.com/PlayzAe/arena.ai-desktop/stargazers"><img src="https://img.shields.io/github/stars/PlayzAe/arena.ai-desktop?style=flat-square&color=crimson" alt="GitHub stars" /></a>
   <a href="https://github.com/PlayzAe/arena.ai-desktop/releases/latest"><img src="https://img.shields.io/github/v/release/PlayzAe/arena.ai-desktop?style=flat-square" alt="Latest release" /></a>
-  <img src="https://img.shields.io/badge/version-1.8.0-brightgreen?style=flat-square" alt="v1.8.0" />
+  <img src="https://img.shields.io/badge/version-1.9.0-brightgreen?style=flat-square" alt="v1.9.0" />
   <img src="https://img.shields.io/badge/models-400%2B-10B981?style=flat-square" alt="400+ models" />
   <img src="https://img.shields.io/badge/Platform-Windows_(macOS%20%26%20Linux%20planned)-blue?style=flat-square" alt="Platform" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT license" /></a>
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/home.png" alt="Arena Desktop home screen" width="900" />
+  <img src="docs/screenshots/v19-home.png" alt="Arena Desktop 1.9.0 home screen" width="900" />
 </p>
 
 > [!IMPORTANT]
@@ -32,7 +32,8 @@
 ## Contents
 
 - [Download](#download)
-- [What's new in v1.8.0](#whats-new-in-v180)
+- [What's new in v1.9.0](#whats-new-in-v190)
+- [Screenshots](#screenshots)
 - [Earlier versions](#earlier-versions)
 - [What it does](#what-it-does)
 - [How it works](#how-it-works)
@@ -45,7 +46,103 @@
 - [Translations](#translations)
 - [Contributing](#contributing)
 
-## What's new in v1.8.0
+## What's new in v1.9.0
+
+### New
+- New look, new logo and app icon, and a light theme (Settings → Appearance: Dark, Light or Match Windows).
+- Sidebar with chats grouped by day, instead of tabs along the top. Ctrl+B hides it.
+- Settings and Connectors are full pages now, not popups.
+- Connectors page: search, filters, real logos, and a clear split between Arena connectors and MCP servers.
+- The header says whether your arena.ai account or your own API key is answering. They never mix.
+- Your own keys now work in Text, Code and Web Search, and in more than one mode:
+  - **Battle:** two of your models, names hidden until you vote.
+  - **Side by Side:** two models you pick.
+  - **Merge:** two models answer, then one combines them.
+- Folder, permission mode and Workspace Sync sit in the message box, with tooltips.
+- Answers type out smoothly. Appearance has switches for this, text size, reasoning and reduced motion.
+- AI providers page: check which models your key can use.
+- If npm on your PC is broken, the app says so and offers to repair Node.js.
+- A Windows notification when a reply is fully finished while you're in another window. Quieter sounds, or none. (It now works without turning on the tray option.)
+
+### Fixes
+- Image generation: if arena.ai goes quiet, the app now reads the result from arena.ai's copy of the chat, shows the picture or arena.ai's own error, and never sends the request again by itself. Before, it could spend credits twice and show nothing.
+- Generated images disappeared when you reopened a chat. They're saved with the chat now.
+- Code mode said "Saved to your folder" after you had declined. "Send without saving files" now means that.
+- The usage reset time says "tomorrow" when it is tomorrow.
+- Approval requests no longer turn into "Declined by user" when you don't answer in time. The app waits for you.
+- Bypass permissions now runs commands without asking, including chained ones. Commands that could wreck the computer are still blocked.
+- A server error from your provider (500, 502, 503, 504) is retried twice. The error no longer shows raw HTML.
+- Finish sounds played while a reply was still being written. Now it waits until everything is done.
+- Usage showed the wrong number (4% used read as "96%"). It now matches, with the reset time.
+- Hiding the sidebar broke the layout.
+- The folder tree no longer shows a second time above the message box.
+- A started chat keeps its folder.
+- A React project's `index.html` no longer previews as a blank white box.
+- Changing the model in a started chat keeps the chat.
+- Updating keeps the old icon in Windows no more: setup refreshes it.
+
+## Screenshots
+
+Taken from the running 1.9.0 app. Click a section to open it, and click a picture to see it full size.
+
+<details>
+<summary><b>Chat and battles</b> (4 screenshots)</summary>
+<br />
+
+<table>
+<tr><td width="50%" valign="top"><a href="docs/screenshots/v19-battle.png"><img src="docs/screenshots/v19-battle.png" alt="Battle: Two hidden models answer, then you vote." width="100%" /></a><br /><b>Battle</b><br /><sub>Two hidden models answer, then you vote.</sub></td><td width="50%" valign="top"><a href="docs/screenshots/v19-side-by-side.png"><img src="docs/screenshots/v19-side-by-side.png" alt="Side by Side: Two models you pick, same prompt." width="100%" /></a><br /><b>Side by Side</b><br /><sub>Two models you pick, same prompt.</sub></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/screenshots/v19-agent.png"><img src="docs/screenshots/v19-agent.png" alt="Agent Mode: arena.ai's agent, in the app." width="100%" /></a><br /><b>Agent Mode</b><br /><sub>arena.ai's agent, in the app.</sub></td><td width="50%" valign="top"><a href="docs/screenshots/v19-chat-light.png"><img src="docs/screenshots/v19-chat-light.png" alt="Direct, light theme: One model, one conversation." width="100%" /></a><br /><b>Direct, light theme</b><br /><sub>One model, one conversation.</sub></td></tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>Code, search and images</b> (4 screenshots)</summary>
+<br />
+
+<table>
+<tr><td width="50%" valign="top"><a href="docs/screenshots/v19-code.png"><img src="docs/screenshots/v19-code.png" alt="Code: A built site with a live preview link." width="100%" /></a><br /><b>Code</b><br /><sub>A built site with a live preview link.</sub></td><td width="50%" valign="top"><a href="docs/screenshots/v19-search.png"><img src="docs/screenshots/v19-search.png" alt="Web Search: Answers from the web." width="100%" /></a><br /><b>Web Search</b><br /><sub>Answers from the web.</sub></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/screenshots/v19-image.png"><img src="docs/screenshots/v19-image.png" alt="Image: Generated pictures stay in the chat." width="100%" /></a><br /><b>Image</b><br /><sub>Generated pictures stay in the chat.</sub></td><td width="50%" valign="top"><a href="docs/screenshots/v19-model-picker.png"><img src="docs/screenshots/v19-model-picker.png" alt="Model picker: Search, type tabs and model logos." width="100%" /></a><br /><b>Model picker</b><br /><sub>Search, type tabs and model logos.</sub></td></tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>Working in your folder</b> (4 screenshots)</summary>
+<br />
+
+<table>
+<tr><td width="50%" valign="top"><a href="docs/screenshots/v19-edits.png"><img src="docs/screenshots/v19-edits.png" alt="File edits: Each change shown as a diff, with undo." width="100%" /></a><br /><b>File edits</b><br /><sub>Each change shown as a diff, with undo.</sub></td><td width="50%" valign="top"><a href="docs/screenshots/v19-tools.png"><img src="docs/screenshots/v19-tools.png" alt="Commands: Command output right in the chat." width="100%" /></a><br /><b>Commands</b><br /><sub>Command output right in the chat.</sub></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/screenshots/v19-workspace.png"><img src="docs/screenshots/v19-workspace.png" alt="Workspace panel: Your folder's files next to the chat." width="100%" /></a><br /><b>Workspace panel</b><br /><sub>Your folder's files next to the chat.</sub></td><td width="50%" valign="top"><a href="docs/screenshots/v19-permissions.png"><img src="docs/screenshots/v19-permissions.png" alt="Permission modes: Ask, Accept edits, Auto, Plan or Bypass." width="100%" /></a><br /><b>Permission modes</b><br /><sub>Ask, Accept edits, Auto, Plan or Bypass.</sub></td></tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>Settings, connectors and more</b> (6 screenshots)</summary>
+<br />
+
+<table>
+<tr><td width="50%" valign="top"><a href="docs/screenshots/v19-modes.png"><img src="docs/screenshots/v19-modes.png" alt="Modes: Battle, Agent, Side by Side, Direct." width="100%" /></a><br /><b>Modes</b><br /><sub>Battle, Agent, Side by Side, Direct.</sub></td><td width="50%" valign="top"><a href="docs/screenshots/v19-connectors.png"><img src="docs/screenshots/v19-connectors.png" alt="Connectors: Arena connectors and MCP servers." width="100%" /></a><br /><b>Connectors</b><br /><sub>Arena connectors and MCP servers.</sub></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/screenshots/v19-settings.png"><img src="docs/screenshots/v19-settings.png" alt="Appearance: Dark, Light or Match Windows." width="100%" /></a><br /><b>Appearance</b><br /><sub>Dark, Light or Match Windows.</sub></td><td width="50%" valign="top"><a href="docs/screenshots/v19-notifications.png"><img src="docs/screenshots/v19-notifications.png" alt="Notifications: Sounds and the taskbar." width="100%" /></a><br /><b>Notifications</b><br /><sub>Sounds and the taskbar.</sub></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/screenshots/v19-providers.png"><img src="docs/screenshots/v19-providers.png" alt="AI providers: Use arena.ai or your own API key." width="100%" /></a><br /><b>AI providers</b><br /><sub>Use arena.ai or your own API key.</sub></td><td width="50%" valign="top"><a href="docs/screenshots/v19-home-light.png"><img src="docs/screenshots/v19-home-light.png" alt="Home, light theme: The start screen." width="100%" /></a><br /><b>Home, light theme</b><br /><sub>The start screen.</sub></td></tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>Install and Windows notification</b> (2 screenshots)</summary>
+<br />
+
+<p align="center"><img src="docs/screenshots/v19-installer-ready.png" alt="Setup: the five install steps" width="300" /><br /><sub>One-click setup</sub></p>
+<p align="center"><img src="docs/screenshots/v19-notification-toast.png" alt="Windows notification when a reply is finished" width="380" /><br /><sub>Windows tells you when a reply is finished</sub></p>
+
+</details>
+
+## Earlier versions
+
+<details>
+<summary>What was new in v1.8.0</summary>
 
 ### Connectors and MCP servers, rebuilt
 - **Two tabs that never mix.** *Arena connectors* (Gmail, Drive, Supabase… run by arena.ai for the Arena Agent) and *MCP servers* (run by you, for the Local Agent and your own-key models). In own-key mode only MCP servers show.
@@ -72,17 +169,7 @@
 ### Tests
 - New suites for the templates, sign-in types, installers and the cmd quoting; every test passes on Windows. Checked live: 25 MCP servers connected for real, Linear's browser sign-in opened, and with a Gemini key the model called a DeepWiki MCP tool and answered from it.
 
-<p align="center"><img src="docs/screenshots/v18-mcp-servers.png" alt="MCP servers tab: how it works, setup check and templates" width="880" /></p>
-
-| | |
-|---|---|
-| <img src="docs/screenshots/v18-arena-connectors.png" alt="Arena connectors tab" /> | <img src="docs/screenshots/v18-mcp-hosted.png" alt="Hosted MCP servers with their sign-in type" /> |
-| <img src="docs/screenshots/v18-mcp-setup.png" alt="Setup sheet for a hosted server" /> | <img src="docs/screenshots/v18-install-choice.png" alt="Choosing how to install uv" /> |
-| <img src="docs/screenshots/v18-own-key-models.png" alt="Own API key: which models work with the key" /> | <img src="docs/screenshots/v18-workspace.png" alt="Workspace with Arena connectors and MCP servers" /> |
-| <img src="docs/screenshots/v18-mcp-design-3d.png" alt="Design and 3D templates: Blender, Godot, Tripo and more" /> | <img src="docs/screenshots/v18-connectors-panel.png" alt="Connectors panel with logos" /> |
-| <img src="docs/screenshots/v18-connector-details.png" alt="An added MCP server with its tools" /> | |
-
-## Earlier versions
+</details>
 
 <details>
 <summary>What was new in v1.7.0</summary>
@@ -153,12 +240,6 @@ Arena added a daily credit limit to something that used to be free. Per [Arena's
 ### Install and update in one click
 
 <p align="center">
-  <img src="docs/screenshots/installer-1-ready.png" alt="Setup: step list, ready to install" width="230" />
-  <img src="docs/screenshots/installer-2-installing.png" alt="Setup finished: every step ticked" width="230" />
-  <img src="docs/screenshots/installer-4-up-to-date.png" alt="Setup says you already have the latest version" width="230" />
-</p>
-<p align="center">
-  <img src="docs/screenshots/uninstaller-2-done.png" alt="Uninstall Arena Desktop: removes the app and your app data, never your project folders" width="230" />
   <img src="docs/screenshots/human-check.png" alt="Arena's human check: the desktop asks you to tick the box, it never ticks it for you" width="480" />
 </p>
 
@@ -315,17 +396,6 @@ If Windows SmartScreen warns: click **More info → Run anyway** (the EXE is not
 - **Multi-account** — switch arena.ai accounts in one click, parallel chats, local + cloud history.
 - **Agent Gateway** — the genuine Arena Agent can use your local MCP servers and workspace folder through a pairing-protected tunnel.
 - **Sub-agents, plan approval, memory, automations, compact context, undo.**
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/agent-tools.png" alt="Agent Mode tool rows: a file read, npm output, an edit diff and a failing test" /><br /><sub><b>Agent Mode</b>: Claude Code–style tool rows with live command output, diffs and failures.</sub></td>
-    <td width="50%"><img src="docs/screenshots/agent-result.png" alt="Agent answer with a code block and the permission note" /><br /><sub><b>Answers</b>: code blocks with copy buttons, and a plain note of each permission decision.</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/battle.png" alt="Battle Mode with two anonymous answers and vote buttons" /><br /><sub><b>Battle Mode</b>: two anonymous models answer, then you vote.</sub></td>
-    <td width="50%"><img src="docs/screenshots/workspace-connectors.png" alt="Workspace panel with the folder tree, Arena connectors and local MCP servers" /><br /><sub><b>Workspace panel</b>: your folder's files, with Arena connectors and local MCP servers kept apart.</sub></td>
-  </tr>
-</table>
 
 ## How it works
 

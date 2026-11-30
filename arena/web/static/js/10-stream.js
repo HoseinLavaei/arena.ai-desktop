@@ -4,11 +4,13 @@
     if (!turn.lanes[key]) {
       const rawModel = event.model && typeof event.model === 'object' ? event.model : null;
       turn.lanes[key] = emptyLane(key, rawModel ? normalizeModel(rawModel) : null);
+      if (key === 'm') turn.lanes[key].modelName = 'Merged answer';
     }
     return turn.lanes[key];
   }
 
   function eventLaneKey(event) {
+    if (event?.model === 'm' || event?.lane === 'm') return 'm';
     return event?.model === 'b' || event?.lane === 'b' ? 'b' : 'a';
   }
 
@@ -34,6 +36,43 @@
     }
     lane.activities.push(activity);
     return activity;
+  }
+
+  // Smooth typing. lane.text keeps every character received; lane._shown is
+  // how many are on screen. A ~30 fps pacer moves it forward at 80 chars/s or
+  // more and drains any burst in about 0.6 s, so text types out steadily
+  // instead of jumping. A hidden window or reduced motion shows it at once.
+  const _pacedLanes = new Set();
+  let _pacerTimer = 0;
+  const _reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  function paceLane(lane, added) {
+    if (lane._shown == null) lane._shown = Math.max(0, (lane.text || '').length - added);
+    _pacedLanes.add(lane);
+    if (!_pacerTimer) _pacerTimer = setTimeout(pacerTick, 0);
+  }
+  function pacerTick() {
+    _pacerTimer = 0;
+    const now = performance.now();
+    const instant = document.hidden || Boolean(_reduceMotion?.matches) || uiPref('smoothStream') === '0' || uiPref('reduceMotion') === '1';
+    let behind = false;
+    _pacedLanes.forEach((lane) => {
+      if (!lane.streaming || lane._shown == null) {
+        lane._shown = null; lane._runs = null; lane._t = 0;
+        _pacedLanes.delete(lane);
+        return;
+      }
+      const backlog = (lane.text || '').length - lane._shown;
+      if (backlog <= 0) { lane._t = 0; return; }
+      const dt = Math.min(0.1, (now - (lane._t || now - 33)) / 1000);
+      lane._t = now;
+      const n = instant ? backlog : Math.min(backlog, Math.max(1, Math.round(Math.max(80, backlog / 0.6) * dt)));
+      lane._shown += n;
+      lane._runs = (lane._runs || []).filter((run) => now - run.t < 420);
+      if (!instant) lane._runs.push({ n, t: now });
+      if (lane._shown < lane.text.length) behind = true;
+    });
+    scheduleChatRender();
+    if (behind) _pacerTimer = setTimeout(pacerTick, 33);
   }
 
   function handleStreamEvent(event, generation) {
@@ -120,6 +159,7 @@
       const delta = textValue(event.text ?? event.delta ?? event.content ?? '');
       if (delta) {
         lane.text += delta;
+        if (lane.streaming) paceLane(lane, delta.length);
         clearRetryNote(lane);
       }
       if (event.model_id && !lane.modelId) {
@@ -379,7 +419,8 @@
     }
     if (type === 'files_written' || type === 'files') {
       scheduleChatProjectRefresh();
-      const list = Array.isArray(event.files) ? event.files : Array.isArray(event.data) ? event.data : Array.isArray(event.paths) ? event.paths : [];
+      // saved:false means nothing reached the disk (declined or failed): never list those as saved.
+      const list = event.saved === false ? [] : Array.isArray(event.files) ? event.files : Array.isArray(event.data) ? event.data : Array.isArray(event.paths) ? event.paths : [];
       list.forEach((file) => {
         const artifact = normalizeArtifact(file, 'file');
         if (!artifact) return;
@@ -454,6 +495,7 @@
         if (n > 0) {
           const lobj = turnLane(turn, k);
           if (lobj.text) lobj.text = lobj.text.slice(0, Math.max(0, lobj.text.length - n));
+          if (lobj._shown != null) lobj._shown = Math.min(lobj._shown, lobj.text.length);
         }
       });
       // Shown only while the retry runs: new text, done or Stop removes it,
@@ -573,7 +615,7 @@
     laneA.streaming = true;
     laneA.typewriterUntil = Date.now() + 1800;
     lanes.a = laneA;
-    if (mode === 'battle' || mode === 'side-by-side') {
+    if (mode === 'battle' || twoModels(mode)) {
       const laneB = emptyLane('b', currentModelB());
       laneB.streaming = true;
       laneB.typewriterUntil = Date.now() + 1800;
@@ -937,7 +979,7 @@
           : 'No folder is chosen yet, so the files would only exist on Arena’s sandbox (you can still preview them on arena.ai).' })),
       actions: [
         { label: 'Cancel', variant: 'quiet' },
-        { label: 'Send without saving files', variant: 'quiet', onClick: () => { resend(); } },
+        { label: 'Send without saving files', variant: 'quiet', onClick: () => { state.codeSkipSaveOnce = true; resend(); } },
         { label: hasFolder ? 'Turn on Workspace Sync' : 'Choose a folder', variant: 'primary', autofocus: true,
           onClick: () => {
             if (hasFolder) { setWorkspaceSync(true); resend(); }
@@ -1023,7 +1065,7 @@
       if (!requiredModelsReady()) {
         if (state.mode !== 'battle') {
           toast(state.modelsError || (state.modelsLoading ? "Wait for the models to load." : "Select a model to send."), 'warning', "Model is not ready");
-          openModelPicker(state.mode === 'side-by-side' && state.modelAId ? 'b' : 'a');
+          openModelPicker(twoModels() && state.modelAId ? 'b' : 'a');
         } else {
           toast("The server is not yet ready for Battle.", 'warning');
         }
@@ -1068,14 +1110,15 @@
       // Workspace Sync: the composer switch decides whether models get the
       // automatic folder-tools loop on this computer. It applies to Direct,
       // Side by Side, Battle and the Local Agent alike.
-      body.tools = Boolean(state.directTools);
+      body.tools = Boolean(state.directTools) && !state.codeSkipSaveOnce;
+      state.codeSkipSaveOnce = false;
       // Only Direct and Side by Side have user-chosen models.  Battle sends
       // no ids, Video is Battle-only, and Agent is always automatic.
       if (allowsManualModels()) {
         if (!state.modelAId) throw new ApiError("Model A not selected.");
         body.model_id = state.modelAId;
       }
-      if (state.mode === 'side-by-side') {
+      if (twoModels()) {
         if (!state.modelBId) throw new ApiError("Model B not selected.");
         body.model_id_b = state.modelBId;
       }

@@ -87,7 +87,7 @@ MODE_NOTES = {
     "default": "The user approves each change and command.",
     "acceptEdits": "File edits run without asking; deletes and commands need approval.",
     "auto": "Work inside the project folder runs without asking; risky commands need approval.",
-    "bypassPermissions": "Edits and commands run without asking; commands with shell operators still need approval.",
+    "bypassPermissions": "Edits and commands run without asking.",
 }
 
 

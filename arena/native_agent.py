@@ -6,7 +6,7 @@ public Trigger.dev AI Chat documentation; see docs/NATIVE_AGENT_RESEARCH.md.
 This module is transport-free: it only builds request bodies/URLs/headers and
 parses/maps stream records.  arena.web.app performs the actual HTTP through
 the engine window (session creation, needs cookies + reCAPTCHA) and plain
-HTTPS requests against the /ai-proxy data plane (PAT bearer auth).
+HTTPS requests to /api/chat/{id}/events and /input, authenticated by cookies.
 """
 
 import json
@@ -350,32 +350,48 @@ def image_choice_from_output(output, tool_input=None):
 STOP_BODY = {"kind": "stop"}
 
 
+# The website still builds Trigger.dev URLs, then its transport rewrites them
+# (toArenaSessionUrl) to /api/chat/{id}/events and /input, drops the
+# "agent-runner:" prefix, and deletes the Authorization and x-trigger-source
+# headers. The account cookies are the only credential.
+_ADDRESS_PREFIX = "agent-runner:"
+
+
+def _chat_url(origin: str, trigger_address: str, resource: str) -> str:
+    chat_id = str(trigger_address or "")
+    if chat_id.startswith(_ADDRESS_PREFIX):
+        chat_id = chat_id[len(_ADDRESS_PREFIX):]
+    return f"{origin.rstrip('/')}/api/chat/{urllib.parse.quote(chat_id, safe='')}/{resource}"
+
+
 def out_url(origin: str, trigger_address: str) -> str:
-    return (f"{origin.rstrip('/')}/ai-proxy/realtime/v1/sessions/"
-            f"{urllib.parse.quote(str(trigger_address), safe='')}/out")
+    return _chat_url(origin, trigger_address, "events")
 
 
 def in_url(origin: str, trigger_address: str) -> str:
-    return (f"{origin.rstrip('/')}/ai-proxy/realtime/v1/sessions/"
-            f"{urllib.parse.quote(str(trigger_address), safe='')}/in/append")
+    return _chat_url(origin, trigger_address, "input")
 
 
-def stream_headers(pat: str, last_event_id=None) -> dict:
+def stream_headers(last_event_id=None, peek_settled: bool = False) -> dict:
+    """``peek_settled`` asks Arena to close at once when no turn is running.
+
+    The website sends it only when resuming, never right after a message:
+    there it could end the read before the new turn has started.
+    """
     headers = {
-        "Authorization": f"Bearer {pat}",
         "Accept": "text/event-stream",
         "Timeout-Seconds": "120",
     }
     if last_event_id:
         headers["Last-Event-ID"] = str(last_event_id)
+    if peek_settled:
+        headers["X-Peek-Settled"] = "1"
     return headers
 
 
-def append_headers(pat: str) -> dict:
+def append_headers() -> dict:
     return {
-        "Authorization": f"Bearer {pat}",
         "Content-Type": "application/json",
-        "x-trigger-source": "sdk",
         "X-Part-Id": new_uuid(),
     }
 
@@ -383,12 +399,11 @@ def append_headers(pat: str) -> dict:
 def parse_bootstrap(payload) -> dict:
     """Normalize the create-chat response into session coordinates."""
     if not isinstance(payload, dict):
-        return {"session_id": None, "trigger_address": None, "pat": None, "task_id": None}
+        return {"session_id": None, "trigger_address": None, "task_id": None}
     boot = payload.get("bootstrap") if isinstance(payload.get("bootstrap"), dict) else {}
     return {
         "session_id": payload.get("id") or boot.get("sessionId"),
         "trigger_address": boot.get("triggerAddress"),
-        "pat": boot.get("publicAccessToken"),
         "task_id": boot.get("taskId"),
     }
 
@@ -509,17 +524,6 @@ def is_turn_complete_record(record) -> bool:
 
 def is_control(chunk) -> bool:
     return isinstance(chunk, dict) and str(chunk.get("type") or "").startswith("trigger:")
-
-
-def refreshed_pat(record):
-    headers = record.get("headers") or {}
-    pat = headers.get("public-access-token")
-    if isinstance(pat, str) and pat:
-        return pat
-    chunk = record.get("chunk")
-    if isinstance(chunk, dict) and chunk.get("publicAccessToken"):
-        return chunk["publicAccessToken"]
-    return None
 
 
 def _short(value, limit=4000) -> str:

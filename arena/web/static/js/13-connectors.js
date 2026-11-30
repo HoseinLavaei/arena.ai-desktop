@@ -137,7 +137,7 @@
   }
 
   function restoreWorkspacePanelPreference() {
-    let open = window.innerWidth >= 1180;
+    let open = false;
     try {
       const stored = localStorage.getItem('arenaPersonal.workspacePanelOpen.v4');
       if (stored === '1') open = true;
@@ -181,7 +181,6 @@
       node.setAttribute('aria-valuemax', String(limits.max));
       node.setAttribute('aria-valuenow', String(state.layout[key]));
     };
-    syncHandle(els.sidebarResize, 'sidebarWidth');
     syncHandle(els.workspaceResize, 'workspaceWidth');
     syncHandle(els.workspaceSplitResize, 'connectorsShare');
     try { localStorage.setItem('arenaDesktop.layout.v1', JSON.stringify(state.layout)); } catch { /* storage unavailable */ }
@@ -282,10 +281,6 @@
 
   function setupLayoutResize() {
     restoreLayoutFromCache();
-    setupPanelResize(els.sidebarResize, {
-      key: 'sidebarWidth', label: 'Resize sidebar',
-      valueFromEvent: ({ startValue, dx }) => startValue + dx
-    });
     setupPanelResize(els.workspaceResize, {
       key: 'workspaceWidth', label: 'Resize workspace panel',
       valueFromEvent: ({ startValue, dx }) => startValue - dx
@@ -541,8 +536,15 @@
           const raw = await API.getWorkspaceFile(entry.path);
           open([el('iframe', { class: 'file-preview-frame', sandbox: 'allow-scripts', srcdoc: String(raw?.content ?? ''), title: entry.name })]);
         } else {
+          // A Vite/React entry page is empty until it is built or served: say so instead of a white box.
+          const raw = await API.getWorkspaceFile(entry.path).catch(() => null);
+          const source = String(raw?.content ?? '');
+          if (/<script[^>]+type=["']module["'][^>]+src=["'][^"']*\.(tsx|jsx|ts)["']/i.test(source) || /\/src\/main\.(tsx|jsx|ts|js)/.test(source)) {
+            open([el('div', { class: 'note-box' }, iconEl('info'), el('span', { text: 'This is the entry page of a React/Vite project. It only shows something when the project runs. Press Run on this PC (the play button above the files) to install packages and start it, or open the live site from the chat.' }))]);
+            return;
+          }
           open([
-            el('div', { class: 'note-box' }, iconEl('shield'), el('span', { text: 'Rendered in a sandboxed frame: scripts run, but the page cannot reach the app or your Arena account.' })),
+            el('div', { class: 'note-box' }, iconEl('shield'), el('span', { text: 'Preview: scripts run, but the page cannot reach the app or your Arena account.' })),
             el('iframe', { class: 'file-preview-frame', sandbox: 'allow-scripts allow-modals allow-popups', src: workspacePreviewUrl(entry.path), title: entry.name })
           ]);
         }
@@ -672,6 +674,7 @@
 
   function refreshConnectorSurfaces() {
     renderConnectorsPanel();
+    if (els.app?.dataset.page === 'connectors') renderConnectorsPage();
     if (addConnectorModalRender) {
       try { addConnectorModalRender(); } catch { /* modal already gone */ }
     }
@@ -943,7 +946,7 @@
       + arenaList.filter((item) => item.connected || item.auth_status === 'connected').length;
     const total = servers.length + arenaList.length;
     if (els.connectorsNavCount) {
-      els.connectorsNavCount.textContent = (state.connectors || state.arenaConnectors) ? `${connected}/${total}` : '—';
+      els.connectorsNavCount.textContent = connected ? `${connected} on` : '—';
       els.connectorsNavCount.title = total ? `Connected connectors: ${connected} from ${total} (Arena and local MCP)` : "Connectors not added";
     }
     const node = els.connectorList;
@@ -963,7 +966,7 @@
         }, iconEl('braces'), el('span', { text: 'mcp.json' })),
         el('button', {
           class: 'button button-small', type: 'button',
-          onclick: () => openAddConnectorModal('local')
+          onclick: () => openConnectorsPage()
         }, iconEl('plus'), el('span', { text: 'Add' })))
     ));
     if (state.connectorsLoading && !state.connectors) {

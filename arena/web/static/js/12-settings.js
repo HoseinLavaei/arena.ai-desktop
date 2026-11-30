@@ -53,29 +53,37 @@
 
 
   function openSettings(initialTab = 'connection') {
+    // The approved design (Settings screen): You / Agent / This computer.
     const tabDefs = [
-      { id: 'connection', label: 'Account', icon: 'user' },
-      { id: 'providers', label: 'AI providers', icon: 'plug' },
-      { id: 'permissions', label: 'Permissions', icon: 'shield' },
-      { id: 'workspace', label: 'Folder', icon: 'folder' },
-      { id: 'memory', label: 'Memory', icon: 'layers' },
-      { id: 'automations', label: 'Automations', icon: 'clock' },
-      { id: 'usage', label: 'Usage', icon: 'chart' },
-      { id: 'gateway', label: 'Gateway', icon: 'globe' },
-      { id: 'components', label: 'Components', icon: 'package' },
-      { id: 'about', label: 'About', icon: 'info' }
+      { id: 'connection', label: 'Account', icon: 'user', group: 'You' },
+      { id: 'providers', label: 'AI providers', icon: 'plug', group: 'You' },
+      { id: 'appearance', label: 'Appearance', icon: 'layers', group: 'You' },
+      { id: 'notifications', label: 'Notifications', icon: 'info', group: 'You' },
+      { id: 'permissions', label: 'Permissions', icon: 'shield', group: 'Agent' },
+      { id: 'workspace', label: 'Folder', icon: 'folder', group: 'Agent' },
+      { id: 'memory', label: 'Memory', icon: 'archive', group: 'Agent' },
+      { id: 'automations', label: 'Automations', icon: 'clock', group: 'Agent' },
+      { id: 'usage', label: 'Usage', icon: 'sliders', group: 'This computer' },
+      { id: 'gateway', label: 'Gateway', icon: 'globe', group: 'This computer' },
+      { id: 'components', label: 'Components', icon: 'download', group: 'This computer' },
+      { id: 'about', label: 'About', icon: 'info', group: 'This computer' }
     ];
     let currentTab = tabDefs.some((tab) => tab.id === initialTab) ? initialTab : 'connection';
     state.settingsTab = currentTab;
     const hydrated = {};
-    const tabsBar = el('div', { class: 'settings-tabs', role: 'tablist', 'aria-label': 'Settings sections', 'aria-orientation': 'vertical' });
-    const panel = el('div', { class: 'settings-panels', role: 'tabpanel', id: 'settings-panel' });
-    const layout = el('div', { class: 'settings-layout' }, tabsBar, panel);
+    const tabsBar = el('nav', { class: 'a-settings__nav', role: 'tablist', 'aria-label': 'Settings sections', 'aria-orientation': 'vertical' });
+    const panel = el('div', { class: 'a-settings__page', role: 'tabpanel', id: 'settings-panel' });
+    const layout = el('div', { class: 'a-settings' }, tabsBar, panel);
     const tabButtons = {};
 
+    let lastGroup = '';
     tabDefs.forEach((tab) => {
+      if (tab.group !== lastGroup) {
+        tabsBar.appendChild(el('div', { class: 'a-chatlist__group', text: tab.group }));
+        lastGroup = tab.group;
+      }
       const button = el('button', {
-        class: 'settings-tab',
+        class: 'a-nav',
         type: 'button', role: 'tab', id: `settings-tab-${tab.id}`,
         'aria-selected': String(tab.id === currentTab), 'aria-controls': 'settings-panel',
         tabindex: tab.id === currentTab ? '0' : '-1'
@@ -150,7 +158,7 @@
     function renderPermissionsPanel() {
       const wrap = el('div');
       wrap.appendChild(el('h3', { class: 'modal-section-title', text: 'Local Agent permissions' }));
-      wrap.appendChild(el('p', { class: 'modal-copy', text: 'What the Local Agent may do in your folder without asking. The same switch sits under the message box.' }));
+      wrap.appendChild(el('p', { class: 'modal-copy', text: 'What the Local Agent may do in your folder without asking. The same switch is under Agent integration, next to the message box.' }));
       const controlsDisabled = anyGenerationRunning() || state.remoteBusy || state.pendingChanges > 0;
       const cards = el('div', { class: 'radio-cards' });
       PERMISSION_MODES.forEach((mode) => {
@@ -497,6 +505,55 @@
         }, iconEl('download'), el('span', { text: 'Install cloudflared' }))));
   }
 
+  function renderAppearancePanel() {
+    const wrap = el('div');
+    const themes = el('div', { class: 'a-group', role: 'radiogroup', 'aria-label': 'Theme' });
+    [['dark', 'Dark', 'Warm near-black. Easiest next to an editor at night.'],
+      ['light', 'Light', 'Warm paper white with the same contrast checks.'],
+      ['system', 'Match Windows', 'Follows Settings → Personalisation → Colours.']].forEach(([id, title, desc]) => {
+      const radio = el('input', { class: 'a-radio', type: 'radio', name: 'theme', value: id, checked: themeChoice() === id });
+      radio.addEventListener('change', () => applyTheme(id));
+      themes.appendChild(el('label', { class: 'a-radio-row' }, radio,
+        el('span', { class: 'a-setting__text' }, el('b', { text: title }), el('small', { text: desc }))));
+    });
+    wrap.append(el('p', { class: 'a-group__label', text: 'Theme' }), themes);
+    wrap.append(...settingGroup('Conversation',
+      settingRow('Show reasoning', 'Keep "Thought for Ns" open under each answer.',
+        settingSwitch('Show reasoning', uiPref('showReasoning') === '1', (on) => { setUiPref('showReasoning', on ? '1' : '0'); scheduleChatRender(); })),
+      settingRow('Smooth streaming', 'Release text at an even pace and fade it in. Off shows chunks as they arrive.',
+        settingSwitch('Smooth streaming', uiPref('smoothStream') !== '0', (on) => setUiPref('smoothStream', on ? '1' : '0'))),
+      settingRow('Text size', 'Messages and the composer.',
+        segmentedControl('Text size', [['14', '14'], ['15', '15'], ['16', '16']], uiPref('textSize') || '15', (v) => setUiPref('textSize', v)))));
+    wrap.append(...settingGroup('Motion',
+      settingRow('Reduce motion', 'Follows Windows\' "Animation effects" unless you set it here.',
+        settingSwitch('Reduce motion', uiPref('reduceMotion') === '1', (on) => setUiPref('reduceMotion', on ? '1' : '0')))));
+    return wrap;
+  }
+
+  function renderNotificationsPanel() {
+    const cfg = state.appSettings || {};
+    const wrap = el('div');
+    const current = cfg.notify_sound === false ? 'off' : (cfg.notify_sound_style === 'chime' ? 'chime' : 'subtle');
+    const soundRow = (settingRow('Sound when a chat finishes', 'Subtle is one soft knock. Chime is two quiet notes.',
+      segmentedControl('Sound', [['off', 'Off'], ['subtle', 'Subtle'], ['chime', 'Chime']], current, async (id) => {
+        const patch = { notify_sound: id !== 'off', notify_sound_style: id === 'off' ? (cfg.notify_sound_style || 'subtle') : id };
+        state.appSettings = { ...(state.appSettings || {}), ...patch };
+        try { await API.saveSettings(patch); } catch (error) { toast(errorMessage(error), 'error', 'Not saved'); }
+        if (id !== 'off') { primeDoneAudio(); if (doneAudio) playDoneSound(doneAudio, id); }
+      })));
+    const volume = el('input', { type: 'range', class: 'range', min: '0', max: '1', step: '0.05', value: String(cfg.notify_volume ?? 0.6), 'aria-label': 'Sound volume' });
+    volume.addEventListener('change', async () => {
+      state.appSettings = { ...(state.appSettings || {}), notify_volume: Number(volume.value) };
+      try { await API.saveSettings({ notify_volume: Number(volume.value) }); } catch { /* kept for this session */ }
+      primeDoneAudio();
+      if (doneAudio) playDoneSound(doneAudio, soundStyle() === 'off' ? 'subtle' : soundStyle());
+    });
+    wrap.append(...settingGroup('When a chat finishes in the background', soundRow,
+      settingRow('Volume', '', volume),
+      settingRow('Taskbar', 'The Arena Desktop button flashes until you open the window, and the chat gets a dot in the sidebar.', el('span', { class: 'setting-static', text: 'Always on' }))));
+    return wrap;
+  }
+
   function renderComponentsPanel() {
     const wrap = el('div', { class: 'memory-panel' });
     const listHost = el('div', {}, el('p', { class: 'modal-note', text: 'Checking components…' }));
@@ -535,7 +592,7 @@
       el('p', { class: 'modal-note', text: 'Optional. Only installed when you ask.' }),
       el('div', { class: 'modal-field-row' },
         el('span', { class: 'modal-field-label', text: 'Status' }),
-        el('button', { class: 'btn ghost small', type: 'button', onclick: () => { void fill(); } },
+        el('button', { class: 'button button-small button-quiet', type: 'button', onclick: () => { void fill(); } },
           el('span', { text: 'Check again' }))),
       listHost);
     requestAnimationFrame(() => { void fill(); });
@@ -685,6 +742,16 @@
     return wrap;
   }
 
+  function limitRow(name, reset, used, note = '') {
+    const pct = used == null ? null : Math.max(0, Math.min(100, used));
+    const level = pct == null ? 'ok' : pct >= 90 ? 'danger' : pct >= 70 ? 'warn' : 'ok';
+    return `<div class="limit-row" data-level="${level}">
+      <div class="limit-head"><span class="limit-name">${esc(name)}</span><span class="limit-reset">${esc(reset || '')}</span><span class="limit-pct">${pct == null ? '' : `${pct}% used`}</span></div>
+      <span class="usage-bar-track"><span class="usage-bar-fill" style="transform: scaleX(${pct == null ? 0 : pct / 100})"></span></span>
+      ${note ? `<span class="limit-note">${esc(note)}</span>` : ''}
+    </div>`;
+  }
+
   function renderUsagePanel() {
     const wrap = el('div', 'memory-panel');
     const humanWait = (w) => {
@@ -720,15 +787,16 @@
       };
       const BUCKET_NAMES = { evaluation: 'Chat, Code, Direct, Battle', agent: 'Agent' };
       const buckets = (data.buckets || {})[data.current_account] || {};
+      // Same shape as the daily meter: one "N% used" number and a bar.
       const bucketRows = Object.entries(buckets).map(([name, b]) => {
-        const left = b.remaining != null ? `<strong class="tabular">${esc(b.remaining)}</strong>${b.limit != null ? ` of ${esc(b.limit)}` : ''} left` : 'Limit reported';
-        const reset = b.reset ? ` \u00B7 resets in ${esc(humanWait(b.reset - Date.now() / 1000))}` : '';
-        return `<div class="modal-field-row"><span class="modal-field-label">${esc(BUCKET_NAMES[name] || name)}</span>
-          <span>${left}${reset}<br><span class="muted">as of ${esc(new Date(b.ts * 1000).toLocaleTimeString())}</span></span></div>`;
+        const known = b.remaining != null && Number(b.limit) > 0;
+        const used = known ? Math.round(100 * (1 - Number(b.remaining) / Number(b.limit))) : null;
+        const reset = b.reset ? `Resets ${humanWait(b.reset - Date.now() / 1000).replace('resets ', '')}` : `As of ${new Date(b.ts * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+        return limitRow(BUCKET_NAMES[name] || name, reset, used, known ? `${b.remaining} of ${b.limit} requests left` : 'Arena reported this limit');
       }).join('');
       const liveHtml = bucketRows
         ? bucketRows + '<p class="modal-note">Arena reports each limit with its replies, so a bucket shows after you send in that mode.</p>'
-        : '<p class="modal-note">Arena reports your remaining requests with each reply. Send a message to see it here.</p>';
+        : '<p class="modal-note">Arena reports per-mode request limits with its replies. Send a message to see them here.</p>';
       const todayHtml = Object.keys(today).length
         ? Object.entries(today).map(([id, a]) => accountRow(id, a)).join('')
         : '<p class="modal-note">No sends recorded yet today.</p>';
@@ -744,19 +812,23 @@
         return `<div class="modal-field-row" style="align-items:flex-start">
           <span class="modal-field-label">${esc(when)}</span>
           <span class="muted">${esc([what, humanWait(ev.wait)].filter(Boolean).join(' \u00B7 '))}${ev.message ? `<br>${esc(String(ev.message).slice(0, 140))}` : ''}</span></div>`;
-      }).join('') || '<p class="modal-note">No rate limits recorded. Nice.</p>';
+      }).join('') || '';
       body.innerHTML = `
-        <h4 class="modal-mini-title">Arena limit</h4>
-        ${liveHtml}
-        <h4 class="modal-mini-title">Today</h4>
-        ${todayHtml}
-        <h4 class="modal-mini-title">Recent rate limits</h4>
-        ${eventsHtml}
-        ${past.length ? `<h4 class="modal-mini-title">Previous days</h4>${pastHtml}` : ''}`;
+        <p class="a-group__label">Request limits by mode</p>
+        <section class="a-group limits-group">${liveHtml}</section>
+        ${(data.events || []).length ? `<p class="a-group__label">Recent rate limits</p><section class="a-group limits-group">${eventsHtml}</section>` : ''}`;
     };
+    const reading = usageReading();
+    const own = ownMode();
+    const daily = own
+      ? '<p class="modal-note">You are on your own API key. Your provider bills these chats, so arena.ai credits are not used.</p>'
+      : reading
+        ? limitRow('Daily credits', reading.reset ? `Resets at ${reading.reset}` : 'Resets daily', reading.used, 'From arena.ai. Heavier models use more.')
+        : '<p class="modal-note">Sign in to arena.ai to see your daily credits.</p>';
     wrap.innerHTML = `
-      <h3 class="modal-section-title">Usage &amp; Arena limits</h3>
-      <p class="modal-note">Arena has a daily balance per account. Heavier models cost more. Agent mode re-sends history each round.</p>
+      <p class="a-group__label">Plan usage limits · ${own ? 'own API key' : 'arena.ai account'}</p>
+      <section class="a-group limits-group">${daily}</section>
+      <p class="modal-note">Battle counts as two sends; votes are free. Agent mode re-sends the chat history each round.</p>
       <details class="limits-details">
         <summary class="limits-summary">Rate limit details</summary>
         <ul class="limits-list compact">
@@ -766,8 +838,8 @@
           <li><strong>429s</strong> \u2014 auto-retried when pacing is on.</li>
         </ul>
       </details>
-      <div class="modal-field-row"><span class="modal-field-label">Send log</span>
-        <button class="btn ghost small" id="usageRefresh" type="button">Refresh</button></div>
+      <div class="a-row" style="justify-content:flex-end;margin-bottom:8px">
+        <button class="a-btn a-btn--sm" id="usageRefresh" type="button">Refresh</button></div>
       <div id="usageBody"><p class="modal-note">Loading usage\u2026</p></div>`;
     const safeFill = () => fill().catch((err) => {
       const body = $('#usageBody', wrap);
@@ -781,7 +853,7 @@
   function renderAboutPanel() {
       const wrap = el('div');
       const logoMark = el('div', { class: 'about-mark' });
-      logoMark.innerHTML = '<svg viewBox="0 0 512 512" width="56" height="56" style="border-radius:12px"><rect width="512" height="512" rx="96" fill="#1a1f1e"/><g transform="translate(256,180)"><rect x="-100" y="-60" width="24" height="110" rx="5" fill="#F4F0EB"/><rect x="-52" y="-100" width="24" height="150" rx="5" fill="#F4F0EB"/><rect x="-12" y="-130" width="24" height="180" rx="5" fill="#F4F0EB"/><rect x="28" y="-100" width="24" height="150" rx="5" fill="#F4F0EB"/><rect x="76" y="-60" width="24" height="110" rx="5" fill="#F4F0EB"/><line x1="-110" y1="55" x2="110" y2="55" stroke="#F4F0EB" stroke-width="6" stroke-linecap="round"/></g><rect x="244" y="310" width="14" height="14" rx="2" fill="#34d399"/><text x="256" y="356" text-anchor="middle" fill="#F4F0EB" font-family="system-ui,sans-serif" font-size="42" font-weight="700" letter-spacing="6">ARENA</text><text x="256" y="388" text-anchor="middle" fill="#9db6a0" font-family="system-ui,sans-serif" font-size="22" font-weight="500" letter-spacing="8">CLI</text></svg>';
+      logoMark.innerHTML = '<svg viewBox="0 0 512 512" width="56" height="56" aria-hidden="true"><rect width="512" height="512" rx="96" fill="#191917"/><g transform="translate(96 96) scale(10)"><path fill="#f1efe9" d="M4 27 12.6 5h3.1L8.6 27z"/><path fill="#f1efe9" d="M28 27 19.4 5h-3.1l7.1 22z"/><circle fill="#8ccf9b" cx="16" cy="21" r="2.6"/></g></svg>';
       wrap.appendChild(logoMark);
       wrap.appendChild(el('h3', { class: 'about-title', text: 'Arena Desktop' }));
       wrap.appendChild(el('p', { class: 'about-sub', text: state.appVersion ? `Version ${state.appVersion}` : 'Desktop client' }));
@@ -849,14 +921,6 @@
       wrap.appendChild(el('label', { class: 'setting-toggle-row' },
         el('span', { text: 'Auto-continue on error (up to 2 attempts)' }),
         el('span', { class: 'switch' }, acToggle, el('span', { class: 'switch-track', 'aria-hidden': 'true' }))));
-      const soundToggle = el('input', { type: 'checkbox', class: 'switch-input', checked: cfg.notify_sound !== false, 'aria-label': 'Sound when a chat finishes in the background' });
-      soundToggle.addEventListener('change', async () => {
-        await API.saveSettings({ notify_sound: soundToggle.checked });
-        state.appSettings = { ...(state.appSettings || {}), notify_sound: soundToggle.checked };
-      });
-      wrap.appendChild(el('label', { class: 'setting-toggle-row' },
-        el('span', { text: 'Sound when a chat finishes while the window is in the background' }),
-        el('span', { class: 'switch' }, soundToggle, el('span', { class: 'switch-track', 'aria-hidden': 'true' }))));
       const pacingToggle = el('input', { type: 'checkbox', class: 'switch-input', checked: cfg.pacing !== false, 'aria-label': 'Pace requests to avoid Arena rate limits' });
       const pacingPreset = el('select', { class: 'input', 'aria-label': 'Pacing strength' },
         el('option', { value: 'gentle', text: 'Gentle' }),
@@ -966,6 +1030,8 @@
       if (tab === 'gateway') return renderGatewayPanel();
       if (tab === 'components') return renderComponentsPanel();
       if (tab === 'about') return renderAboutPanel();
+      if (tab === 'appearance') return renderAppearancePanel();
+      if (tab === 'notifications') return renderNotificationsPanel();
       return renderConnectionPanel();
     }
 
@@ -990,11 +1056,17 @@
       clear(panel);
       panel.id = 'settings-panel';
       panel.setAttribute('aria-labelledby', `settings-tab-${currentTab}`);
-      panel.appendChild(contentFor(currentTab));
+      const tabDef = tabDefs.find((tab) => tab.id === currentTab);
+      const ledes = { connection: 'Your arena.ai sign-in. Sign-in and human checks open in their own window.', providers: 'Your own API keys and local models. When you use them, nothing goes to arena.ai.', appearance: 'How Arena Desktop looks on this computer. Changes apply at once.', notifications: 'What happens when a chat finishes while you are in another window.', permissions: 'What the agent may do in your folder without asking.', workspace: 'The folder agents and Workspace Sync work in.', memory: 'Notes the agent keeps between chats, and your standing instructions.', automations: 'Prompts that run on their own, on a schedule.', usage: 'How much of your allowance you have used, and when it resets.', gateway: 'Let the Arena Agent on arena.ai use this computer through a private tunnel.', components: 'Tools Arena Desktop installs for MCP servers and agents.', about: 'Version, updates and links.' };
+      panel.append(el('h1', { class: 'a-settings__title', text: tabDef?.label || 'Settings' }),
+        el('p', { class: 'a-settings__lede', text: ledes[currentTab] || '' }),
+        contentFor(currentTab));
+      hydrateIcons(panel);
       tabDefs.forEach((tab) => {
         const button = tabButtons[tab.id];
         const selected = tab.id === currentTab;
         button.setAttribute('aria-selected', String(selected));
+        if (selected) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
         button.tabIndex = selected ? 0 : -1;
       });
     }
@@ -1008,20 +1080,11 @@
       hydrateTab(tabId);
     }
 
-    const mounted = mountModal({
-      title: 'Settings',
-      size: 'large',
-      content: layout,
-      actions: [
-        { label: 'Done', variant: 'primary' }
-      ],
-      onMount: () => {
-        selectTab(currentTab, false);
-      },
-      onClose: () => {
-        if (state.settingsRerender === refreshPanel) state.settingsRerender = null;
-      }
+    showPage('settings', 'Settings', layout, () => {
+      if (state.settingsRerender === refreshPanel) state.settingsRerender = null;
     });
+    selectTab(currentTab, false);
+    const mounted = { close: closePage };
     state.settingsRerender = refreshPanel;
     state.settingsFetched = hydrated;
     return mounted;

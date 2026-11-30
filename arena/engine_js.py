@@ -362,12 +362,49 @@ _VOTE_JS = r"""
     var args = {};
     for (var k in opts.args) args[k] = opts.args[k];
     args.recaptchaV3Token = token || null;
+    var seen = null;
+    var restore = watchActionReply(function (info) { seen = info; });
     try {
       var res = await window.__arenaVote(args);
       return {res: res};
     } catch (e) {
-      return {error: String(e).slice(0, 300)};
+      return {error: String(e).slice(0, 300), reply: seen};
+    } finally {
+      restore();
+      if (seen) {
+        trace.push('action_reply=' + seen.status + ' ' + seen.type + (seen.challenge ? ' cf_challenge' : '')
+                   + ' at ' + seen.path);
+      }
     }
+  }
+  // Next.js reports any reply that is not a Server Action result as "An
+  // unexpected response was received from the server" and drops the status.
+  // Note the status and content type (never headers sent, cookies or body).
+  function watchActionReply(report) {
+    var original = window.fetch;
+    function wrapped(input, init) {
+      var isAction = false;
+      try {
+        var sent = new Headers((init && init.headers) || (input && input.headers) || {});
+        isAction = sent.has('next-action');
+      } catch (e) {}
+      var pending = original.apply(this, arguments);
+      if (!isAction) return pending;
+      return pending.then(function (r) {
+        try {
+          report({status: r.status,
+                  type: String(r.headers.get('content-type') || 'none').split(';')[0].slice(0, 60),
+                  challenge: r.headers.get('cf-mitigated') === 'challenge',
+                  path: location.pathname.slice(0, 60)});
+        } catch (e) {}
+        return r;
+      });
+    }
+    window.fetch = wrapped;
+    return function () { if (window.fetch === wrapped) window.fetch = original; };
+  }
+  function isUnexpectedReply(text) {
+    return /unexpected response was received/i.test(String(text || ''));
   }
   (async function () {
     try {
@@ -381,8 +418,26 @@ _VOTE_JS = r"""
         window.__arenaVoteIdFor = null;
         out = await attempt(true);
       }
+      // A Server Action is posted to the page the router is on, and the
+      // website only votes from the chat's own page. Retry once from there,
+      // unless the reply shows the request was blocked or rate limited.
+      var blocked = out.reply && (out.reply.challenge || out.reply.status === 403 || out.reply.status === 429);
+      if (isUnexpectedReply(out.error) && !blocked) {
+        var home = location.pathname + location.search;
+        var chatPath = '/c/' + encodeURIComponent(opts.args.evaluationSessionId);
+        if (location.pathname !== chatPath) {
+          trace.push('route_retry');
+          try {
+            history.pushState(null, '', chatPath);
+            await sleep(400);
+            out = await attempt(false);
+          } finally {
+            history.pushState(null, '', home);
+          }
+        }
+      }
       if (out.error) {
-        push({ok: false, error: out.error, trace: trace});
+        push({ok: false, error: out.error, reply: out.reply || null, trace: trace});
         return;
       }
       var res = out.res;

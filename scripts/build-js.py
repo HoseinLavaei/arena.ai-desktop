@@ -45,6 +45,8 @@ PARTS = [
     "14-boot.js",
     "15-project.js",
     "16-byok.js",
+    "17-toolbar.js",
+    "18-pages.js",
 ]
 
 def build():

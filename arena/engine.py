@@ -551,6 +551,7 @@ class BrowserEngine:
             result["ok"] = bool(data.get("ok"))
             result["result"] = data.get("result") if isinstance(data.get("result"), dict) else None
             result["error"] = data.get("error")
+            result["reply"] = data.get("reply") if isinstance(data.get("reply"), dict) else None
             result["trace"] = [str(t) for t in (data.get("trace") or [])]
             return result
 

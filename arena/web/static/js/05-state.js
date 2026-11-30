@@ -31,8 +31,10 @@
     return MODALITIES.filter((item) => item.id !== 'video' && item.id !== 'auto');
   }
   function allowsManualModels(mode = state.mode, modality = state.modality) {
-    return (mode === 'direct' || mode === 'side-by-side') && modality !== 'video';
+    return (mode === 'direct' || twoModels(mode)) && modality !== 'video';
   }
+  // Side by Side and Merge both pick a model A and a model B.
+  function twoModels(mode = state.mode) { return mode === 'side-by-side' || mode === 'merge'; }
   function chatLocked() {
     // After the first message, a chat keeps its mode, modality and models
     // (like arena.ai): the selection controls only apply to new chats.
@@ -178,7 +180,7 @@
     }
     if (!allowsManualModels() || !state.models.length) return;
     if (!state.modelAId) state.modelAId = state.models[0].id;
-    if (state.mode === 'side-by-side') {
+    if (twoModels()) {
       if (!state.modelBId || String(state.modelBId) === String(state.modelAId)) {
         const candidate = state.models.find((model) => String(model.id) !== String(state.modelAId));
         state.modelBId = candidate ? candidate.id : null;
@@ -194,7 +196,7 @@
     if (state.modelsLoading || state.modelsError) return false;
     if (!state.models.length) return false;
     if (!getModel(state.modelAId)) return false;
-    if (state.mode === 'side-by-side' && (!getModel(state.modelBId) || String(state.modelAId) === String(state.modelBId))) return false;
+    if (twoModels() && (!getModel(state.modelBId) || String(state.modelAId) === String(state.modelBId))) return false;
     return true;
   }
 

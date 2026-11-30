@@ -518,7 +518,20 @@
   }
 
   function chatGroupTitle(icon, text) {
-    return el('div', { class: 'chat-group-title', role: 'presentation' }, iconEl(icon), el('span', { text }));
+    return el('div', { class: 'chat-group-title', role: 'presentation' }, icon ? iconEl(icon) : null, el('span', { text }));
+  }
+
+  // Sidebar groups, like Claude's: Today, Yesterday, Previous 7 days...
+  function chatDayLabel(raw) {
+    const date = new Date(raw || 0);
+    if (Number.isNaN(date.getTime()) || !raw) return "Older";
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const days = Math.floor((start - new Date(date.getFullYear(), date.getMonth(), date.getDate())) / 864e5);
+    if (days <= 0) return "Today";
+    if (days === 1) return "Yesterday";
+    if (days < 7) return "Previous 7 days";
+    if (days < 30) return "Previous 30 days";
+    return "Older";
   }
 
   function chatStatusEl(chatId) {
@@ -603,11 +616,11 @@
     const filtered = filteredChats();
     const cloudFiltered = filteredArenaChats();
     const totalVisibleKinds = state.chats.length + dedupedArenaChats().length;
+    renderRailChats();
     if (els.chatCount) els.chatCount.textContent = totalVisibleKinds ? String(totalVisibleKinds) : '';
     listNode.setAttribute('aria-busy', String(state.chatsLoading || state.cloudChatsLoading));
     clear(listNode);
 
-    listNode.appendChild(chatGroupTitle('clock', "Recent"));
     if (state.chatsLoading && !state.chats.length) {
       const skeleton = el('div', { class: 'sidebar-skeleton', 'aria-label': "Loading local chats" });
       for (let index = 0; index < 3; index += 1) skeleton.appendChild(el('span', { class: `skeleton-line${index === 1 ? ' short' : ''}` }));
@@ -624,7 +637,10 @@
         ? "There is nothing in the local history for this request."
         : "No local chats yet. Create the first dialogue — it will appear here." }));
     } else {
+      let lastDay = '';
       filtered.forEach((chat) => {
+        const day = chatDayLabel(chat.updated_at || chat.created_at);
+        if (day !== lastDay) { listNode.appendChild(chatGroupTitle(null, day)); lastDay = day; }
         listNode.appendChild(localChatRow(chat));
         const kids = Array.isArray(chat.children) ? chat.children : [];
         if (kids.length && !state.chatFilter) {
@@ -646,6 +662,8 @@
       });
     }
 
+    // Own-key mode and arena.ai never mix: no arena.ai history here.
+    if (ownMode()) { listNode.setAttribute('aria-busy', 'false'); return; }
     listNode.appendChild(chatGroupTitle('cloud', "Only on arena.ai"));
     if (!state.authenticated) {
       listNode.appendChild(el('div', { class: 'chat-group-note', text: "Log in to Arena to see the account chats from the website. Local dialogues above are available without logging in." }));
@@ -671,6 +689,7 @@
     }
   }
 
+
   function setChatSearchVisible(visible) {
     if (!els.chatSearchWrap) return;
     if (!visible) {
@@ -682,8 +701,7 @@
       return;
     }
     els.chatSearchWrap.hidden = false;
-    if (state.sidebarCollapsed) setSidebarCollapsed(false);
-    if (window.matchMedia('(max-width: 900px)').matches) openMobileSidebar();
+    openMobileSidebar();
     const body = $('#recentsBody');
     if (body) body.hidden = false;
     els.recentsToggle?.setAttribute('aria-expanded', 'true');
@@ -707,11 +725,13 @@
 
   function setSidebarCollapsed(collapsed) {
     state.sidebarCollapsed = Boolean(collapsed);
+    // "Collapsed" now means the chat tabs row is hidden; the full list is the drawer.
     els.app?.classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
     els.collapseSidebar?.setAttribute('aria-expanded', String(!state.sidebarCollapsed));
-    els.collapseSidebar?.setAttribute('aria-label', state.sidebarCollapsed ? "Expand the sidebar" : "Collapse the sidebar");
-    if (els.collapseSidebar) els.collapseSidebar.title = state.sidebarCollapsed ? "Expand the panel" : "Collapse the panel";
-    try { localStorage.setItem('arenaPersonal.sidebarCollapsed.v4', state.sidebarCollapsed ? '1' : '0'); } catch { /* storage unavailable */ }
+    const railLabel = state.sidebarCollapsed ? "Show the sidebar (Ctrl+B)" : "Hide the sidebar (Ctrl+B)";
+    els.collapseSidebar?.setAttribute('aria-label', railLabel);
+    if (els.collapseSidebar) els.collapseSidebar.title = railLabel;
+    try { localStorage.setItem('arenaPersonal.sidebarCollapsed.v5', state.sidebarCollapsed ? '1' : '0'); } catch { /* storage unavailable */ }
   }
 
   function focusComposer() {

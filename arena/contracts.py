@@ -38,8 +38,7 @@ PATHS: Dict[str, str] = {
     "storage_agent_upload_url": "/api/storage/generate-agent-upload-url",
     # Native Arena Agent Mode (Trigger.dev AI Chat behind Arena's proxy).
     "create_chat": "/nextjs-api/stream/create-chat",
-    "chat_trigger_session": "/api/chat/trigger-session",
-    "chat_trigger_token": "/api/chat/trigger-token",
+    "chat_open_session": "/api/chat/{session_id}/session",
     "chat_session": "/api/chat/{session_id}",
     "chat_archive": "/api/chat/{session_id}/archive",
     "ai_proxy": "/ai-proxy",
@@ -223,6 +222,12 @@ def discover_site_keys(html: str) -> Dict[str, str]:
     return {"v3": m.group(1)} if m else {}
 
 
+def _wire_attachments(attachments) -> list:
+    """Exactly the fields the website sends; local extras such as size stay here."""
+    return [{key: item[key] for key in ("name", "contentType", "url") if key in item}
+            for item in attachments or []]
+
+
 def build_chat(*, eval_id: str, new: bool, mode: str, modality: str, content: str, ids: Callable[[], str],
                model_a: Optional[str] = None, model_b: Optional[str] = None, attachments=None,
                v2_token: Optional[str] = None, auto_model: bool = False) -> Tuple[str, Dict[str, Any]]:
@@ -252,7 +257,7 @@ def build_chat(*, eval_id: str, new: bool, mode: str, modality: str, content: st
         "id": eval_id,
         "userMessageId": ids(),
         "modelAMessageId": ids(),
-        "userMessage": {"content": content, "experimental_attachments": list(attachments or []), "metadata": {}},
+        "userMessage": {"content": content, "experimental_attachments": _wire_attachments(attachments), "metadata": {}},
         "modality": modality,
     }
     if mode in ("battle", "side-by-side"):

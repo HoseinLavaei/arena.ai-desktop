@@ -21,22 +21,13 @@ def _native_connected_slugs():
             if item.get("connected") and item.get("slug") and item["slug"] not in off]
 
 
-def _native_pat(session_id, timezone, start=False):
-    """Mint or refresh the Trigger session PAT through Arena. Returns (pat, error)."""
-    if start:
-        data, error, _ = _arena_post_json(
-            contracts.PATHS["chat_trigger_session"],
-            {"sessionId": session_id, "timezone": timezone or native_agent.DEFAULT_TIMEZONE},
-            timeout=35)
-        if not error and isinstance(data, dict) and data.get("publicAccessToken"):
-            return data["publicAccessToken"], None
-        if error:
-            return None, error
-    data, error, _ = _arena_post_json(
-        contracts.PATHS["chat_trigger_token"], {"sessionId": session_id}, timeout=35)
-    if not error and isinstance(data, dict) and data.get("token"):
-        return data["token"], None
-    return None, error or "arena.ai did not return an agent access token"
+def _native_open_session(session_id, timezone):
+    """Start or reopen the agent session on Arena. Returns an error or None."""
+    _, error, _ = _arena_post_json(
+        contracts.PATHS["chat_open_session"].format(
+            session_id=urllib.parse.quote(str(session_id), safe="")),
+        {"timezone": timezone or native_agent.DEFAULT_TIMEZONE}, timeout=35)
+    return error
 
 
 def _native_headers(client, base):
@@ -47,12 +38,12 @@ def _native_headers(client, base):
     return headers
 
 
-def _native_append(client, trigger_address, pat, payload):
+def _native_append(client, trigger_address, payload):
     """Append one input record to the agent session. Returns (seq|None, http_status)."""
     try:
         resp = requests.post(
             native_agent.in_url(contracts.ORIGIN, trigger_address),
-            headers=_native_headers(client, native_agent.append_headers(pat)),
+            headers=_native_headers(client, native_agent.append_headers()),
             json=payload, timeout=30)
     except requests.RequestException:
         return None, 0
@@ -441,10 +432,10 @@ def _native_apply_media_reveal(result: dict, event: dict) -> Optional[dict]:
     return _apply_media_attribution(fallback["media_choice"], attribution)
 
 
-def _native_drain_cursor(client, session_id, trigger_address, pat, timezone, max_cycles=3):
+def _native_drain_cursor(client, session_id, trigger_address, timezone, max_cycles=3):
     """Advance past the backlog of an imported session's .out stream.
 
-    Returns (last_event_id, pat). Subscribes without a cursor and discards
+    Returns the last event id. Subscribes without a cursor and discards
     records until a cycle brings nothing new, so the next turn streams only
     fresh output. Best-effort: any failure simply returns what was
     collected — a partly replayed backlog is annoying, a blocked chat
@@ -452,7 +443,7 @@ def _native_drain_cursor(client, session_id, trigger_address, pat, timezone, max
     """
     cursor = None
     for _ in range(max_cycles):
-        headers = native_agent.stream_headers(pat, cursor)
+        headers = native_agent.stream_headers(cursor, peek_settled=True)
         headers["Timeout-Seconds"] = "20"  # draining must stay quick
         try:
             resp = requests.get(
@@ -463,8 +454,7 @@ def _native_drain_cursor(client, session_id, trigger_address, pat, timezone, max
             break
         if resp.status_code in (401, 403):
             resp.close()
-            pat, _ = _native_pat(session_id, timezone, start=False)
-            if not pat:
+            if _native_open_session(session_id, timezone):
                 break
             continue
         if resp.status_code != 200:
@@ -476,22 +466,19 @@ def _native_drain_cursor(client, session_id, trigger_address, pat, timezone, max
                 got = True
                 if record.get("id"):
                     cursor = record["id"]
-                new_pat = native_agent.refreshed_pat(record)
-                if new_pat:
-                    pat = new_pat
         except requests.RequestException:
             pass
         finally:
             resp.close()
         if not got:
             break  # an empty cycle means we are at the stream head
-    return cursor, pat
+    return cursor
 
 
 def _native_agent_run(client, message: str, existing: dict, timezone, result=None, files=None, sync=False):
     """Run one native Arena Agent turn. Yields SSE events; returns a result dict.
 
-    The PAT lives only in memory; the persisted state is
+    The persisted state is
     {backend, session_id, trigger_address, last_event_id, needs_drain}.
 
     ``result`` may be supplied by the caller: it is mutated as the turn
@@ -509,7 +496,6 @@ def _native_agent_run(client, message: str, existing: dict, timezone, result=Non
     last_event_id = nat.get("last_event_id")
     needs_drain = bool(nat.get("needs_drain"))
     connectors = _native_connected_slugs()
-    pat = None
     # Workspace Sync: copy the agent's file writes into the chosen local folder.
     sync_root = _chosen_ws() if sync else None
     result.setdefault("previews", [])
@@ -542,7 +528,6 @@ def _native_agent_run(client, message: str, existing: dict, timezone, result=Non
             return result
         session_id = boot["session_id"]
         trigger_address = boot["trigger_address"]
-        pat = boot["pat"]
         needs_drain = False
         publish_native()  # coordinates must survive even an immediate Stop
         if not trigger_address:
@@ -552,11 +537,6 @@ def _native_agent_run(client, message: str, existing: dict, timezone, result=Non
             if not gerr and isinstance(data, dict):
                 trigger_address = data.get("triggerAddress")
             trigger_address = trigger_address or session_id
-        if not pat:
-            pat, perr = _native_pat(session_id, timezone, start=True)
-            if not pat:
-                yield fail(perr or "Could not get an agent session token.")
-                return result
         publish_native()  # trigger_address may have been resolved above
     else:
         if not trigger_address:
@@ -569,9 +549,9 @@ def _native_agent_run(client, message: str, existing: dict, timezone, result=Non
         # Direct append, like the website's transport: a fresh genuine cx in
         # the turn metadata when the page can mint one, plain otherwise.
         pre = ENGINE.native_preflight(native_agent.RECAPTCHA_V3_ACTION)
-        pat, perr = _native_pat(session_id, timezone, start=True)
-        if not pat:
-            yield fail(perr or "Could not get an agent session token.")
+        open_error = _native_open_session(session_id, timezone)
+        if open_error:
+            yield fail(open_error)
             return result
         if needs_drain or not last_event_id:
             # Old/imported session: resume the way the website does — take
@@ -588,22 +568,16 @@ def _native_agent_run(client, message: str, existing: dict, timezone, result=Non
             # Imported cloud session: its .out stream still holds the whole
             # past transcript. Skip to the current head first, so old
             # records are not replayed into the new reply.
-            last_event_id, pat = _native_drain_cursor(
-                client, session_id, trigger_address, pat, timezone)
+            last_event_id = _native_drain_cursor(
+                client, session_id, trigger_address, timezone)
             needs_drain = False
             publish_native()
             LOG.info("native resume: drained imported session to cursor %s", last_event_id)
         payload = native_agent.build_append_body(message, trigger_address, timezone,
                                                  connectors, cx=pre.get("cx"), files=files)
-        _, status = _native_append(client, trigger_address, pat, payload)
-        if status in (401, 403):
-            pat, _ = _native_pat(session_id, timezone, start=False)
-            if pat:
-                _, status = _native_append(client, trigger_address, pat, payload)
-        if status == 404:
-            pat, _ = _native_pat(session_id, timezone, start=True)
-            if pat:
-                _, status = _native_append(client, trigger_address, pat, payload)
+        _, status = _native_append(client, trigger_address, payload)
+        if status in (401, 403, 404) and not _native_open_session(session_id, timezone):
+            _, status = _native_append(client, trigger_address, payload)
         LOG.info("native append: HTTP %s (cx=%s)", status, "genuine" if pre.get("cx") else "none")
         if status != 200:
             yield fail(f"Could not send the message to the agent (HTTP {status}).")
@@ -641,7 +615,7 @@ def _native_agent_run(client, message: str, existing: dict, timezone, result=Non
     def process_pending_hitl():
         """Answer every waiting Arena capability, append the results to the
         same durable session, and reset the subscribe state for its reply."""
-        nonlocal pat, turn_done, saw_record, last_activity, deadline, cycles
+        nonlocal turn_done, saw_record, last_activity, deadline, cycles
         nonlocal turn_started, turn_content_seen
         batch = list(pending_hitl)
         pending_hitl.clear()
@@ -694,15 +668,9 @@ def _native_agent_run(client, message: str, existing: dict, timezone, result=Non
                 LOG.exception("native HITL: preflight failed")
         payload = native_agent.build_hitl_append_body(
             results, trigger_address, timezone, connectors, cx=cx)
-        _, append_status = _native_append(client, trigger_address, pat, payload)
-        if append_status in (401, 403):
-            pat, _ = _native_pat(session_id, timezone, start=False)
-            if pat:
-                _, append_status = _native_append(client, trigger_address, pat, payload)
-        if append_status == 404:
-            pat, _ = _native_pat(session_id, timezone, start=True)
-            if pat:
-                _, append_status = _native_append(client, trigger_address, pat, payload)
+        _, append_status = _native_append(client, trigger_address, payload)
+        if append_status in (401, 403, 404) and not _native_open_session(session_id, timezone):
+            _, append_status = _native_append(client, trigger_address, payload)
         LOG.info("native HITL append: HTTP %s tools=%s cx=%s", append_status,
                  ",".join(item["tool"] for item in results), "genuine" if cx else "none")
         if append_status != 200:
@@ -756,28 +724,28 @@ def _native_agent_run(client, message: str, existing: dict, timezone, result=Non
     while not turn_done and cycles < 24 and time.monotonic() < deadline:
         cycles += 1
         if _stopped():
-            _native_append(client, trigger_address, pat, native_agent.STOP_BODY)
+            _native_append(client, trigger_address, native_agent.STOP_BODY)
             yield _sse({"type": "notice", "text": "Stopped."})
             break
         try:
             resp = requests.get(
                 native_agent.out_url(contracts.ORIGIN, trigger_address),
-                headers=_native_headers(client, native_agent.stream_headers(pat, last_event_id)),
+                headers=_native_headers(client, native_agent.stream_headers(last_event_id)),
                 stream=True, timeout=(15, 150))
         except requests.RequestException:
             time.sleep(2)
             continue
         if resp.status_code in (401, 403):
             resp.close()
-            pat, _ = _native_pat(session_id, timezone, start=False)
-            if not pat:
-                yield fail("The agent session token expired and did not refresh.")
+            open_error = _native_open_session(session_id, timezone)
+            # Reopening succeeds yet reads stay refused: stop after a few tries.
+            if open_error or cycles >= 3:
+                yield fail(open_error or "arena.ai refused the agent stream. Sign in to Arena again.")
                 break
             continue
         if resp.status_code == 404:
             resp.close()
-            pat, _ = _native_pat(session_id, timezone, start=True)
-            if not pat:
+            if _native_open_session(session_id, timezone) or cycles >= 3:
                 yield fail("The agent session was not found on Arena.")
                 break
             continue
@@ -803,9 +771,6 @@ def _native_agent_run(client, message: str, existing: dict, timezone, result=Non
                     last_event_id = record["id"]
                     if result.get("native"):
                         result["native"]["last_event_id"] = last_event_id
-                new_pat = native_agent.refreshed_pat(record)
-                if new_pat:
-                    pat = new_pat
                 chunk = record.get("chunk")
                 message_id, node_id = native_agent.message_ids_from_chunk(chunk)
                 if isinstance(chunk, dict) and chunk.get("type") == "start":
@@ -932,7 +897,7 @@ def _native_agent_run(client, message: str, existing: dict, timezone, result=Non
                             })
                     yield _sse(event)
                 if _stopped():
-                    _native_append(client, trigger_address, pat, native_agent.STOP_BODY)
+                    _native_append(client, trigger_address, native_agent.STOP_BODY)
                     yield _sse({"type": "notice", "text": "Stopped."})
                     turn_done = True
                     break
@@ -946,7 +911,7 @@ def _native_agent_run(client, message: str, existing: dict, timezone, result=Non
             answered = yield from process_pending_hitl()
             if not answered:
                 if _stopped():
-                    _native_append(client, trigger_address, pat, native_agent.STOP_BODY)
+                    _native_append(client, trigger_address, native_agent.STOP_BODY)
                     yield _sse({"type": "notice", "text": "Stopped."})
                 turn_done = True
             continue

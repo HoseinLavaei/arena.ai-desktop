@@ -142,3 +142,14 @@ def test_media_type_prefers_extension_for_text_kinds():
     assert web._attachment_media_type("page.html", "text/plain") == "text/html"
     assert web._attachment_media_type("cfg.json", "text/plain") == "application/json"
     assert web._attachment_media_type("photo.jpg", "") == "image/jpeg"
+
+
+def test_image_goes_to_arena_in_the_websites_attachment_shape():
+    from arena import contracts
+    ids = iter("1234")
+    _, body = contracts.build_chat(
+        eval_id="e", new=True, mode="battle", modality="chat", content="what is this?",
+        ids=lambda: next(ids),
+        attachments=[{"name": "a.png", "contentType": "image/png", "url": "https://x/a.png", "size": 5}])
+    assert body["userMessage"]["experimental_attachments"] == [
+        {"name": "a.png", "contentType": "image/png", "url": "https://x/a.png"}]

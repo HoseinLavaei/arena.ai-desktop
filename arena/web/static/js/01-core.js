@@ -10,6 +10,7 @@
   /* ---------------------------------------------------------------------- */
   const ICONS = {
     plus: '<path d="M12 5v14M5 12h14"/>',
+    pin: '<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/>',
     'panel-left': '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/>',
     'panel-right': '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M15 4v16"/>',
     layers: '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>',
@@ -100,68 +101,111 @@
   /* ---------------------------------------------------------------------- */
   /* Typewriter loading phrases                                            */
   /* ---------------------------------------------------------------------- */
-  const _loadingPhrases = [
-    "asking Terry", "argmaxxing...", "thinking deeply", "sampling candidates",
-    "routing tokens", "consulting the oracle", "parsing intent",
-    "reasoning through it", "exploring solutions", "warming up neurons",
-    "cross-referencing", "beam searching", "calibrating confidence",
-    "attention is all you need", "gradient descending", "softmax engaged",
-    "embedding your query", "considering alternatives", "drafting a response",
-    "deliberating", "asking the council", "crunching logits",
-    "traversing the latent space", "pondering deeply", "assembling thoughts",
-    "running inference", "token by token", "weighing probabilities",
-    "searching the manifold", "spinning up context"
-  ];
+  // Theme: Dark, Light or Match Windows. index.html applies the saved
+  // choice before the first paint; this keeps it in sync afterwards.
+  const THEME_KEY = 'arena.theme';
+  const _reduceMotionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  const _lightQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+  function themeChoice() {
+    try { return localStorage.getItem(THEME_KEY) || 'dark'; } catch { return 'dark'; }
+  }
+  function applyTheme(choice = themeChoice()) {
+    try { localStorage.setItem(THEME_KEY, choice); } catch { /* storage unavailable */ }
+    const resolved = choice === 'system' ? (_lightQuery?.matches ? 'light' : 'dark') : choice;
+    const root = document.documentElement;
+    const swap = () => {
+      root.dataset.theme = resolved;
+      document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', resolved);
+    };
+    if (document.startViewTransition && root.dataset.theme !== resolved && !_reduceMotionQuery?.matches) document.startViewTransition(swap);
+    else swap();
+  }
+  _lightQuery?.addEventListener?.('change', () => { if (themeChoice() === 'system') applyTheme('system'); });
+
+  // Appearance preferences (Settings → Appearance), kept on this computer.
+  function uiPref(key) { try { return localStorage.getItem(`arena.${key}`) || ''; } catch { return ''; } }
+  function setUiPref(key, value) {
+    try { localStorage.setItem(`arena.${key}`, value); } catch { /* storage unavailable */ }
+    applyUiPrefs();
+  }
+  function applyUiPrefs() {
+    const root = document.documentElement;
+    root.style.setProperty('--msg-size', `${Number(uiPref('textSize')) || 15}px`);
+    if (uiPref('reduceMotion') === '1') root.dataset.motion = 'reduce'; else delete root.dataset.motion;
+  }
+  applyUiPrefs();
+
+  /* Design-system rows (Settings screen): a-group > a-setting, a-radio-row, a-seg. */
+  function settingRow(title, desc, control) {
+    return el('div', { class: 'a-setting' },
+      el('span', { class: 'a-setting__text' }, el('b', { text: title }), desc ? el('small', { text: desc }) : null),
+      control || null);
+  }
+  function settingGroup(label, ...rows) {
+    return [label ? el('p', { class: 'a-group__label', text: label }) : null, el('div', { class: 'a-group' }, ...rows.filter(Boolean))];
+  }
+  function settingSwitch(label, checked, onChange) {
+    const input = el('input', { class: 'a-switch', type: 'checkbox', role: 'switch', 'aria-label': label, checked });
+    input.addEventListener('change', () => onChange(input.checked));
+    return input;
+  }
+  function segmentedControl(label, options, value, onChange) {
+    const group = el('div', { class: 'a-seg', role: 'radiogroup', 'aria-label': label });
+    options.forEach(([id, text]) => {
+      const button = el('button', { class: 'a-seg__item', type: 'button', role: 'radio', 'aria-checked': String(id === value), text });
+      button.addEventListener('click', () => {
+        group.querySelectorAll('.a-seg__item').forEach((node) => node.setAttribute('aria-checked', String(node === button)));
+        onChange(id);
+      });
+      group.appendChild(button);
+    });
+    return group;
+  }
+
+  // Thinking glyph: the logo's point rising between its two blades.
+  // While a reply streams the chat is rebuilt every frame, so the
+  // animation phase comes from the clock, not from when the node was made.
+  const THINK_SVG = '<svg viewBox="0 0 32 32" fill="currentColor" focusable="false"><path class="think-blade" d="M4 27 12.6 5h3.1L8.6 27z"/><path class="think-blade" d="M28 27 19.4 5h-3.1l7.1 22z"/><circle class="think-point" cx="16" cy="21" r="2.6"/></svg>';
+  function thinkGlyph() {
+    const node = el('span', { class: 'think-glyph', 'aria-hidden': 'true' });
+    node.innerHTML = THINK_SVG;
+    node.style.setProperty('--phase', `${-Math.round(performance.now() % 1280)}ms`);
+    return node;
+  }
 
   function createThinkingTypewriter() {
-    const wrap = el('span', { class: 'loading-block thinking-typewriter' });
-    const dot = el('span', { class: 'status-dot is-online' });
-    const text = el('span', { class: 'typewriter-text' });
-    const cursor = el('span', { class: 'typewriter-cursor' });
-    wrap.append(dot, text, cursor);
+    return el('span', { class: 'thinking-line', role: 'status' }, thinkGlyph(), el('span', { text: 'Thinking' }));
+  }
 
-    let alive = true;
-    let used = new Set();
-    const pick = () => {
-      if (used.size >= _loadingPhrases.length) used.clear();
-      let phrase;
-      do { phrase = _loadingPhrases[Math.floor(Math.random() * _loadingPhrases.length)]; } while (used.has(phrase));
-      used.add(phrase);
-      return phrase;
-    };
-
-    // The element is created before it is attached, and chat re-renders move
-    // it between containers, so a short detach must not end the animation.
-    // Only a long absence (the lane finished, chat switched) stops it.
-    let detachedSince = 0;
-    const attached = async () => {
-      while (alive && !wrap.isConnected) {
-        if (!detachedSince) detachedSince = Date.now();
-        if (Date.now() - detachedSince > 3000) { alive = false; wrap._dead = true; return false; }
-        await new Promise(r => setTimeout(r, 60));
+  // Wrap the characters revealed in the last ~420 ms in fading spans. Each
+  // run keeps fading across re-renders because its delay is set from the
+  // moment it arrived. Counts are rendered characters, so markdown syntax
+  // makes this approximate, which is fine for a fade.
+  function fadeTail(root, runs) {
+    const now = performance.now();
+    const live = (runs || []).filter((run) => now - run.t < 420);
+    if (!live.length) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    let ri = live.length - 1;
+    let need = live[ri].n;
+    for (let i = nodes.length - 1; i >= 0 && ri >= 0; i -= 1) {
+      let node = nodes[i];
+      while (node && node.data.length && ri >= 0) {
+        const len = node.data.length;
+        const take = Math.min(need, len);
+        const tail = take < len ? node.splitText(len - take) : node;
+        const span = document.createElement('span');
+        span.className = 'tok';
+        span.style.animationDelay = `${-Math.round(now - live[ri].t)}ms`;
+        tail.replaceWith(span);
+        span.appendChild(tail);
+        need -= take;
+        if (need <= 0) { ri -= 1; need = ri >= 0 ? live[ri].n : 0; }
+        if (take >= len) break;
       }
-      detachedSince = 0;
-      return alive;
-    };
-    const run = async () => {
-      while (alive && await attached()) {
-        const phrase = pick();
-        for (let i = 0; i <= phrase.length && alive; i++) {
-          text.textContent = phrase.slice(0, i);
-          await new Promise(r => setTimeout(r, 30 + Math.random() * 25));
-        }
-        await new Promise(r => setTimeout(r, 1200 + Math.random() * 800));
-        for (let i = phrase.length; i >= 0 && alive; i--) {
-          text.textContent = phrase.slice(0, i);
-          await new Promise(r => setTimeout(r, 15));
-        }
-        await new Promise(r => setTimeout(r, 200));
-      }
-    };
-
-    run();
-    wrap._destroy = () => { alive = false; wrap._dead = true; };
-    return wrap;
+    }
   }
 
   /* ---------------------------------------------------------------------- */
@@ -331,7 +375,48 @@
     return domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=64` : '';
   }
 
+  // Bundled brand marks (Simple Icons, CC0) for connectors and MCP servers:
+  // crisp at any size and tinted for the theme. Loaded once, when the app is
+  // idle. Brands Simple Icons doesn't carry keep Arena's logo or the favicon.
+  let _brandIcons = null;
+  let _brandLoading = null;
+  function loadBrandIcons() {
+    if (!_brandLoading) {
+      _brandLoading = fetch('/static/brand-icons.json')
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null)
+        .then((data) => { _brandIcons = data && data.keys ? data : { icons: [], keys: {} }; return _brandIcons; });
+    }
+    return _brandLoading;
+  }
+  function brandMarkFor(item) {
+    if (!_brandIcons) return null;
+    const keys = [item?.slug, item?.id, item?.preset_id, item?.preset, item?.name]
+      .map((k) => String(k || '').toLowerCase().replace(/[^a-z0-9]/g, '')).filter(Boolean);
+    for (const k of keys) {
+      const index = _brandIcons.keys[k];
+      if (index != null) return _brandIcons.icons[index];
+    }
+    return null;
+  }
+  function brandMarkNode(mark) {
+    const [title, hex, path] = mark;
+    if (!/^[0-9a-fA-F]{6}$/.test(hex) || !/^[0-9A-Za-z .,\-]+$/.test(path)) return null;
+    const n = parseInt(hex, 16);
+    const lum = (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+    const node = el('span', {
+      class: `arena-connector-logo brand-tile${lum < 0.2 ? ' is-dark-brand' : ''}${lum > 0.8 ? ' is-light-brand' : ''}`,
+      'aria-hidden': 'true', title
+    });
+    node.style.setProperty('--brand', `#${hex}`);
+    node.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor" focusable="false"><path d="${path}"/></svg>`;
+    return node;
+  }
+
   function connectorLogoNode(item) {
+    const mark = brandMarkFor(item);
+    const markNode = mark && brandMarkNode(mark);
+    if (markNode) return markNode;
     const fallback = () => el('span', {
       class: 'arena-connector-logo is-fallback', 'aria-hidden': 'true',
       text: initialLetters(item?.name || item?.slug || '?')

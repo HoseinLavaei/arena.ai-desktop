@@ -754,6 +754,10 @@ def api_workspace_run_local():
     # Always install: it is quick when nothing changed, and it replaces
     # packages built for another system (e.g. copied from a Linux sandbox).
     cmd = " && ".join(runner)
+    if "npm" in cmd:
+        healthy, why = sandbox_sync.npm_health()
+        if not healthy:
+            return jsonify({"ok": False, "code": "npm_broken" if "broken" in why else "npm_missing", "error": why}), 400
     text = agent.BACKGROUND.start(cmd, folder)
     started = re.search(r"Started in the background: id (bg\d+)", text)
     if not started:
@@ -781,4 +785,14 @@ def api_workspace_open():
     if not hasattr(os, "startfile"):
         return jsonify({"ok": False, "error": "Opening folders works on Windows only.", "path": str(root)}), 400
     os.startfile(str(root))
+    return jsonify({"ok": True})
+
+
+@app.route("/api/notify", methods=["POST"])
+def api_notify():
+    """A chat finished while the window was in the background: Windows notification."""
+    data = request.get_json(silent=True) or {}
+    title = str(data.get("title") or "Arena Desktop")[:80]
+    text = str(data.get("text") or "Finished")[:200]
+    _notify(title, text, "background")
     return jsonify({"ok": True})

@@ -500,7 +500,7 @@ _SETTINGS_ALLOWLIST = frozenset({
     "theme", "font_size", "show_welcome", "auto_scroll", "send_on_enter",
     "workspace_dir", "default_mode", "default_modality", "model_a", "model_b",
     "sidebar_collapsed", "sound", "notifications", "check_updates",
-    "notify_sound", "notify_volume", "update_check", "setup_done",
+    "notify_sound", "notify_volume", "notify_sound_style", "update_check", "setup_done",
 })
 
 @app.route("/api/settings", methods=["GET", "POST"])
@@ -613,6 +613,9 @@ def api_components():
 def api_components_install():
     data = request.get_json(silent=True) or {}
     method = str(data.get("method") or "") or None
+    if data.get("repair") and str(data.get("id")) == "node":
+        result = components.repair_node()
+        return jsonify(result), (200 if result.get("ok") else 400)
     result = components.start_install(str(data.get("id") or ""), method)
     return jsonify(result), (200 if result.get("ok") else 400)
 

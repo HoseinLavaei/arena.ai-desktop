@@ -34,7 +34,9 @@ def test_always_never_covers_compound_commands():
     assert b.check("default", "run_cmd", True, "npm run build") == "allow"
     assert b.check("default", "run_cmd", True, "npm i && npm run build") == "ask"
     assert b.check("default", "run_cmd", True, "node -e 1") == "ask"
-    assert b.check("bypassPermissions", "run_cmd", True, "npm i && curl x") == "ask"
+    assert b.check("bypassPermissions", "run_cmd", True, "npm i && curl x") == "allow"
+    assert b.check("bypassPermissions", "run_cmd", True, "shutdown /s") == "deny"
+    assert b.check("bypassPermissions", "write_file", False) == "ask"
     assert b.check("default", "run_cmd", True, "rm -rf / && echo") == "deny"
 
 

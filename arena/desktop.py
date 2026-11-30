@@ -198,7 +198,9 @@ class Tray:
             pass
         os._exit(0)
 
-    def start(self) -> bool:
+    def start(self, notify_only: bool = False) -> bool:
+        """notify_only: just enough tray to show Windows notifications; closing the
+        window still quits and no global hotkey is taken."""
         try:
             import pystray
             from PIL import Image
@@ -213,6 +215,10 @@ class Tray:
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quit", lambda *_: self.quit()),
         )
+        if notify_only:
+            menu = pystray.Menu(
+                pystray.MenuItem("Open Arena Desktop", lambda *_: self.show_window(), default=True),
+                pystray.MenuItem("Quit", lambda *_: self.quit()))
         self.icon = pystray.Icon("Arena Desktop", image, "Arena Desktop", menu)
         try:
             from arena.web import app as _webapp
@@ -220,7 +226,7 @@ class Tray:
         except Exception:
             LOG.exception("notify hook wiring failed")
         threading.Thread(target=self._run_icon, daemon=True).start()
-        if sys.platform == "win32":
+        if sys.platform == "win32" and not notify_only:
             threading.Thread(target=self._hotkey_loop, daemon=True).start()
         return True
 
@@ -277,6 +283,33 @@ class JsBridge:
             result = result[0] if result else None
         return result or None
 
+    def flash_taskbar(self):
+        """Flash the taskbar button until the window comes to the front, so a
+        chat that finished in the background is noticed (Windows only)."""
+        if sys.platform != "win32" or self._window is None:
+            return False
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class FLASHWINFO(ctypes.Structure):
+                _fields_ = [("cbSize", wintypes.UINT), ("hwnd", wintypes.HWND), ("dwFlags", wintypes.DWORD),
+                            ("uCount", wintypes.UINT), ("dwTimeout", wintypes.DWORD)]
+
+            hwnd = 0
+            try:
+                hwnd = int(self._window.native.Handle.ToInt64())
+            except Exception:
+                hwnd = ctypes.windll.user32.FindWindowW(None, self._window.title)
+            if not hwnd:
+                return False
+            # FLASHW_TRAY | FLASHW_TIMERNOFG: flash the button until focused.
+            info = FLASHWINFO(ctypes.sizeof(FLASHWINFO), hwnd, 0x2 | 0xC, 0, 0)
+            return bool(ctypes.windll.user32.FlashWindowEx(ctypes.byref(info)))
+        except Exception:
+            LOG.exception("taskbar flash failed")
+            return False
+
     def choose_folder(self):
         result = self._window.create_file_dialog(_dialog("FOLDER"))
         return (result[0] if result else None) if isinstance(result, (list, tuple)) else result
@@ -300,7 +333,7 @@ class JsBridge:
                 return True
             except Exception:
                 self._preview = None
-        win = webview.create_window(label, url, width=1180, height=800, background_color="#242422")
+        win = webview.create_window(label, url, width=1180, height=800, background_color="#191917")
         # Closing only hides the window, like the arena.ai window: tearing a
         # WebView2 window down while the app runs can hang every window.
         win.events.closing += self._preview_closing
@@ -515,11 +548,11 @@ def main():
         start_url += "?mode=" + urllib.parse.quote(mode_flag)
     bridge = JsBridge()
     main_win = webview.create_window("Arena Desktop", start_url, width=1280, height=840,
-                                     min_size=(860, 600), background_color="#242422", text_select=True,
+                                     min_size=(860, 600), background_color="#191917", text_select=True,
                                      js_api=bridge, hidden=background)
     bridge._window = main_win
     engine_win = webview.create_window("arena.ai - Arena Desktop", contracts.ORIGIN, width=1000, height=760, x=120, y=120,
-                                       hidden=True, background_color="#242422", js_api=ENGINE.bridge())
+                                       hidden=True, background_color="#191917", js_api=ENGINE.bridge())
     ENGINE.attach(engine_win, main_win)
     # Keep the Arena WebView as a genuine top-level window. Login, OAuth and
     # human checks need a separate window rather than a reparented child view.
@@ -533,6 +566,15 @@ def main():
             main_win.events.closing += tray.on_closing
         elif background:
             main_win.show()  # no tray to bring it back from: never start invisible
+    elif sys.platform == "win32":
+        notifier = Tray(main_win, base / "assets" / "logo.png")
+        if notifier.start(notify_only=True):
+            def _drop_icon(*_a):
+                try:
+                    notifier.icon.stop()  # otherwise a dead icon stays until hovered
+                except Exception:
+                    pass
+            main_win.events.closing += _drop_icon
 
     storage = CONFIG_DIR / "webview"
     storage.mkdir(parents=True, exist_ok=True)

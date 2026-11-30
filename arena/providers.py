@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+from urllib.parse import urlparse
 import secrets
 import threading
 import time
@@ -298,7 +299,11 @@ def _error_text(resp) -> str:
     try:
         data = resp.json()
     except ValueError:
-        return (resp.text or "").strip()[:300]
+        text = (resp.text or "").strip()
+        if "<html" in text[:500].lower() or text.lower().startswith("<!doctype"):
+            title = re.search(r"<title>(.*?)</title>", text, re.I | re.S)
+            return title.group(1).strip()[:120] if title else "the server sent an error page"
+        return text[:300]
     if isinstance(data, list) and data:
         data = data[0]
     if isinstance(data, dict):
@@ -388,24 +393,43 @@ def model_info(raw: Dict[str, Any], p: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _list_models(p: Dict[str, Any]) -> List[Dict[str, Any]]:
+    path = "/models?limit=1000" if p.get("kind") == "anthropic" else "/models"
+    try:
+        data = _get(p, path).json()
+    except ValueError:
+        raise ProviderError("The endpoint did not return a model list (not JSON).")
+    items = data.get("data") if isinstance(data, dict) else data
+    if isinstance(data, dict) and not isinstance(items, list):
+        items = data.get("models")  # some local servers (Ollama native shape)
+    raws = [m for m in (items or []) if isinstance(m, dict) and (m.get("id") or m.get("name"))]
+    for m in raws:
+        m.setdefault("id", m.get("name"))
+    return raws
+
+
 def fetch_models(p: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Ask the provider for its models.  Manual ids are added; an endpoint
-    without a /models list still works when the user typed model ids."""
+    without a /models list still works when the user typed model ids.
+
+    A bare host such as https://example.com is retried as /v1. When that is
+    where the list lives, p["base_url"] is updated so chats use it too.
+    p["list_error"] says why the list could not be read, if it could not."""
     raws: List[Dict[str, Any]] = []
     err: Optional[ProviderError] = None
     try:
-        path = "/models?limit=1000" if p.get("kind") == "anthropic" else "/models"
-        data = _get(p, path).json()
-        items = data.get("data") if isinstance(data, dict) else data
-        if isinstance(data, dict) and not isinstance(items, list):
-            items = data.get("models")  # some local servers (Ollama native shape)
-        raws = [m for m in (items or []) if isinstance(m, dict) and (m.get("id") or m.get("name"))]
-        for m in raws:
-            m.setdefault("id", m.get("name"))
+        raws = _list_models(p)
     except ProviderError as e:
         err = e
-    except ValueError:
-        err = ProviderError("The endpoint did not return a model list (not JSON).")
+    if not raws and not urlparse(p["base_url"]).path.strip("/"):
+        versioned = dict(p, base_url=p["base_url"].rstrip("/") + "/v1")
+        try:
+            raws = _list_models(versioned)
+        except ProviderError:
+            pass  # keep the first error: it describes what the user typed
+        if raws:
+            p["base_url"], err = versioned["base_url"], None
+    p["list_error"] = str(err) if err else ""
     if p.get("preset") == "gemini" and raws:
         _gemini_details(p, raws)
     seen = {str(m["id"]).removeprefix("models/") for m in raws}
@@ -443,7 +467,7 @@ def refresh_models(pid: str) -> List[Dict[str, Any]]:
     if p is None:
         raise KeyError(pid)
     models = fetch_models(p)
-    _update(pid, models=models, models_at=int(time.time()))
+    _update(pid, models=models, models_at=int(time.time()), base_url=p["base_url"])
     return models
 
 
@@ -562,7 +586,14 @@ def stream_chat(p: Dict[str, Any], model: str, messages: List[Dict[str, Any]],
                             "stream_options": {"include_usage": True}}
     if tools:
         body["tools"] = tools
-    resp = _post(p, "/chat/completions", body, stream=True)
+    for delay in (2, 5, None):
+        try:
+            resp = _post(p, "/chat/completions", body, stream=True)
+            break
+        except ProviderError as e:
+            if delay is None or e.status not in (500, 502, 503, 504) or (should_stop and should_stop()):
+                raise
+            time.sleep(delay)
     left = rate_limits(resp.headers)
     if left:
         yield "limits", left

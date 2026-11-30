@@ -601,3 +601,80 @@ def test_archive_probe_calls_archive_server_action_with_session_id():
     assert captured["ref"] == {"actionId": engine_mod._ARCHIVE_ACTION_ID,
                                "name": "archiveEvaluationSession"}
     assert captured["sessionId"] == "sess-42"
+
+
+_FAKE_VOTE_RUNTIME_ROUTED = r"""
+var events = [];
+var captured = { calls: [], routes: [] };
+global.window = globalThis;
+window.pywebview = { api: { drive_event: function (kind, payload) {
+  events.push([kind, JSON.parse(payload)]);
+} } };
+window.grecaptcha = { enterprise: {
+  ready: function (cb) { cb(); },
+  execute: function () { return Promise.resolve('tok'); }
+} };
+global.document = { querySelector: function () { return null; }, scripts: [] };
+global.location = { origin: 'https://arena.ai', pathname: '/', search: '' };
+global.history = { pushState: function (s, t, url) { location.pathname = url; captured.routes.push(url); } };
+window.fetch = function (url, init) {
+  if (init && init.headers && init.headers['next-action']) {
+    var status = __STATUS__;
+    return Promise.resolve({ status: status, headers: { get: function (n) {
+      return n === 'content-type' ? 'text/html; charset=utf-8' : null;
+    } } });
+  }
+  return Promise.resolve({ text: function () { return Promise.resolve(''); } });
+};
+var factories = {};
+globalThis.TURBOPACK = {
+  push: function (t) {
+    if (t.length === 2 && t[1] && t[1].runtimeModuleIds) {
+      t[1].runtimeModuleIds.forEach(function (id) {
+        factories[id]({ i: function () { return {
+          createServerReference: function () {
+            return async function () {
+              captured.calls.push(location.pathname);
+              await window.fetch(location.pathname, { method: 'POST', headers: { 'next-action': 'x' } });
+              if (location.pathname !== '/c/sess-1') {
+                throw new Error('An unexpected response was received from the server.');
+              }
+              return { success: true, data: { modelAId: 'mid-a', modelBId: 'mid-b', revealedModels: [] } };
+            };
+          } }; } });
+      });
+      return;
+    }
+    factories[t[1]] = t[2];
+  }
+};
+"""
+
+
+def _run_routed_vote(status):
+    script = (_FAKE_VOTE_RUNTIME_ROUTED.replace("__STATUS__", str(status))
+              + "\n(async function () {\n"
+              + _render_vote()
+              + "\nawait new Promise(function (r) { setTimeout(r, 2000); });"
+              + "\nconsole.log('RESULT ' + JSON.stringify({events: events, captured: captured}));"
+              + "\nprocess.exit(0);"
+              + "\n})();\n")
+    return _run_node(script)
+
+
+def test_vote_retries_from_the_chat_page_after_an_unexpected_reply():
+    out = _run_routed_vote(404)
+    payload = out["events"][0][1]
+    assert payload["ok"] is True, payload
+    assert out["captured"]["calls"] == ["/", "/c/sess-1"]
+    assert out["captured"]["routes"] == ["/c/sess-1", "/"]  # the page is put back
+    trace = " ".join(payload["trace"])
+    assert "route_retry" in trace and "action_reply=404 text/html at /" in trace
+
+
+def test_vote_does_not_retry_when_blocked_and_reports_the_status():
+    out = _run_routed_vote(403)
+    payload = out["events"][0][1]
+    assert payload["ok"] is False
+    assert payload["reply"]["status"] == 403 and payload["reply"]["type"] == "text/html"
+    assert out["captured"]["calls"] == ["/"]

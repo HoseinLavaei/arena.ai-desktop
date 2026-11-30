@@ -349,7 +349,8 @@ class _HttpStream:
 def _send(client: ArenaClient, path: str, body: dict):
     # Video Arena may take up to ten minutes.  Keep every other modality on
     # the existing three/five-minute guardrails.
-    timeout = 720 if body.get("modality") == "video" else 300
+    # Images: after 2 silent minutes the app reads arena's copy of the chat instead (_recover_media).
+    timeout = {"video": 720, "image": 120}.get(body.get("modality"), 300)
     if _engine_on():
         if not ENGINE.wait_ready(30):
             return _HttpStream(error=f"arena.ai is waiting for a {ENGINE.challenge} check" if ENGINE.challenge
@@ -359,7 +360,7 @@ def _send(client: ArenaClient, path: str, body: dict):
         # and rate-limits expensive modalities (Video first).
         return ENGINE.request(path, body, timeout=timeout, cx=True)
     try:
-        read_idle = timeout if body.get("modality") == "video" else STREAM_IDLE_TIMEOUT
+        read_idle = timeout if body.get("modality") in ("video", "image") else STREAM_IDLE_TIMEOUT
         r = client.session.post(contracts.ORIGIN + path, json=body, stream=True, timeout=(15, read_idle))
     except requests.RequestException as e:
         return _HttpStream(error=str(e))
@@ -446,6 +447,10 @@ def _run_cmd_live(tool_obj, call: dict, lane: str, call_id: str):
     return result
 
 
+# Long enough that stepping away never turns into a "no": Stop still ends the wait at once.
+_PERMIT_WAIT_SECONDS = 12 * 60 * 60
+
+
 def _permit(mode: str, tool: str, info: dict):
     """Apply the permission mode to one action, asking the user when needed.
     Yields SSE events; returns "allow", "deny" (the user said no) or "blocked" (the mode forbids it)."""
@@ -463,12 +468,15 @@ def _permit(mode: str, tool: str, info: dict):
     info = dict(info, chat_id=getattr(_tl, "chat_id", None))
     pid = BROKER.ask(dict(info, mode=mode))
     yield _sse(dict(info, type="permission", id=pid, mode=mode))
-    answer = yield from _wait_for(lambda: BROKER.wait(pid, 0), 600)
+    _notify("Arena Desktop", f"Waiting for your approval: {str(info.get('summary') or tool)[:150]}", "question")
+    answer = yield from _wait_for(lambda: BROKER.wait(pid, 0), _PERMIT_WAIT_SECONDS)
+    reason = answer
     if not answer:
+        reason = "stopped" if _stopped() else "expired"
         BROKER.resolve(pid, "deny")
         BROKER.wait(pid, 0)
         answer = "deny"
-    yield _sse({"type": "permission_done", "id": pid, "decision": answer})
+    yield _sse({"type": "permission_done", "id": pid, "decision": reason})
     return answer
 
 
@@ -620,7 +628,11 @@ def _dump_line(conv: dict, line) -> None:
 
 
 def _save_media(m: dict, lane: str, conv: dict):
-    """Keep a generated image, video or sound in the folder the user picked (when they picked one)."""
+    """Keep a generated image, video or sound: always in the chat's history, and as a file in the
+    folder the user picked (when they picked one)."""
+    shown = conv.setdefault("media_items", {}).setdefault("b" if lane == "b" else "a", [])
+    if m.get("url") and all(x["url"] != m["url"] for x in shown):
+        shown.append({"url": m["url"], "kind": m.get("kind") or "image"})
     ws = _chosen_ws()
     done = conv.setdefault("media_saved", set())
     if ws is None or m["url"] in done:

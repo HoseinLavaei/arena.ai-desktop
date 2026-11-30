@@ -623,6 +623,11 @@ def _api_chat_impl():
             reply["reasoning"] = reasoning["a"]
         if reasoning.get("b"):
             reply["reasoning_b"] = reasoning["b"]
+        media_items = conv.get("media_items") or {}
+        if media_items.get("a"):
+            reply["media"] = media_items["a"]
+        if media_items.get("b"):
+            reply["media_b"] = media_items["b"]
         if conv["tools"]:
             reply["tools"] = conv["tools"]
         ckpts = {l: (conv.get(f"_checkpoint_{l}") or {}).get("id")

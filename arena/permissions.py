@@ -72,8 +72,6 @@ def decide(mode: str, tool: str, inside: bool = True, command: str = "") -> str:
     if kind == "read":
         return "allow" if inside else "ask"
     if mode == "bypassPermissions":
-        if kind == "shell" and needs_explicit_approval(command):
-            return "ask"
         return "allow" if inside else "ask"
     if mode == "plan":
         return "deny"

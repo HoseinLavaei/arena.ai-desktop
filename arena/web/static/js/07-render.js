@@ -5,12 +5,15 @@
   }
 
   function updateTopbarTitle() {
+    if (els.app?.dataset.page) return; // a page (Settings, Connectors) keeps its own title
     if (els.topbarTitle) els.topbarTitle.textContent = currentViewTitle();
+    els.app?.setAttribute('data-view', state.view);
     if (els.crumbTitle) els.crumbTitle.textContent = currentViewTitle();
     document.title = `${state.demo ? "Demo · " : ''}${state.view === 'chat' ? `${truncate(state.activeChatTitle || "Conversation", 32)} — ` : ''}Arena Desktop`;
   }
 
   function setView(view, { focus = false } = {}) {
+    closePage();
     state.view = view === 'chat' ? 'chat' : 'welcome';
     if (els.welcomeView) els.welcomeView.hidden = state.view !== 'welcome';
     if (els.chatView) els.chatView.hidden = state.view !== 'chat';
@@ -50,7 +53,7 @@
     } else if (state.mode !== 'battle') {
       const name = currentModelA()?.name || "No model selected";
       els.chatMeta.append(el('span', { class: 'meta-chip' }, iconEl('spark'), el('span', { text: name })));
-      if (state.mode === 'side-by-side') {
+      if (twoModels()) {
         els.chatMeta.append(el('span', { class: 'meta-chip' }, iconEl('spark'), el('span', { text: currentModelB()?.name || "Model B not selected" })));
       }
     } else {
@@ -71,10 +74,12 @@
             : 'Download newer turns from arena.ai into this chat',
           'aria-label': 'Refresh this chat from arena.ai'
         }, iconEl('refresh'), el('span', { text: refreshing ? 'Refreshing…' : 'Refresh from Arena' }));
+      refresh.setAttribute('aria-label', 'Refresh this chat from arena.ai');
+      refresh.setAttribute('data-tip', refreshing ? 'Refreshing…' : 'Refresh from arena.ai');
         refresh.addEventListener('click', () => { void refreshActiveChat(); });
         els.chatMeta.appendChild(refresh);
       }
-      const exp = el('button', { class: 'meta-chip meta-chip-btn', type: 'button', title: 'Download this chat as Markdown' },
+      const exp = el('button', { class: 'meta-chip meta-chip-btn', type: 'button', 'aria-label': 'Download this chat as Markdown', 'data-tip': 'Export as Markdown' },
         iconEl('download'), el('span', { text: 'Export .md' }));
       exp.addEventListener('click', () => exportChatMd());
       els.chatMeta.appendChild(exp);
@@ -210,40 +215,76 @@
     try { doneAudio = new (window.AudioContext || window.webkitAudioContext)(); } catch { doneAudio = null; }
   }
 
+  // A chat finished. If you're looking at the window, the sidebar dot is
+  // enough. If not: the taskbar button flashes, the title shows a mark, and
+  // (unless sounds are off) a short, quiet sound plays.
+  // Code and Agent replies can finish in several rounds (continue, compact,
+  // auto-retry), so wait until nothing is generating anywhere, then tell the
+  // person once: Windows notification, taskbar flash, title mark, sound.
+  let _doneTimer = 0;
+  let _lastDoneAt = 0;
   function maybePlayDoneSound(generation, { wasStopped = false } = {}) {
     if (!generation?.done || wasStopped || generation.hadError) return;
-    if (state.appSettings?.notify_sound === false) return;
-    if (!doneAudio) primeDoneAudio();
-    if (!doneAudio) return;
-    playChime(doneAudio);
+    const title = state.chats.find((c) => String(c.id) === String(generation.chatId))?.title || 'Arena Desktop';
+    clearTimeout(_doneTimer);
+    _doneTimer = setTimeout(() => {
+      const busy = state.generating || (state.chats || []).some((c) => chatIsGenerating(c.id));
+      if (busy || (document.hasFocus() && !document.hidden)) return;
+      if (Date.now() - _lastDoneAt < 15000) return;
+      _lastDoneAt = Date.now();
+      markTitleDone();
+      try { void window.pywebview?.api?.flash_taskbar?.(); } catch { /* browser build */ }
+      void API.request('/api/notify', { method: 'POST', body: { title, text: 'Finished. Open Arena Desktop to read the answer.' } }).catch(() => undefined);
+      const style = soundStyle();
+      if (style === 'off') return;
+      if (!doneAudio) primeDoneAudio();
+      if (doneAudio) playDoneSound(doneAudio, style);
+    }, 2500);
   }
 
-  // Soft three-note bell (C6 - E6 - G6): a sine fundamental plus a quiet
-  // inharmonic partial gives a glassy, marimba-like tone instead of a beep.
-  function playChime(ctx) {
+  function soundStyle() {
+    if (state.appSettings?.notify_sound === false) return 'off';
+    const style = state.appSettings?.notify_sound_style;
+    return style === 'chime' || style === 'off' ? style : 'subtle';
+  }
+
+  let _titleMarked = false;
+  function markTitleDone() {
+    if (_titleMarked) return;
+    _titleMarked = true;
+    document.title = `● ${document.title}`;
+    window.addEventListener('focus', () => {
+      _titleMarked = false;
+      document.title = document.title.replace(/^● /, '');
+    }, { once: true });
+  }
+
+  // "subtle": one soft wooden knock, 160 ms. "chime": two gentle notes a
+  // fifth apart. Both are quiet; neither repeats or beeps.
+  function playDoneSound(ctx, style = 'subtle') {
     try {
       if (ctx.state === 'suspended') void ctx.resume();
       const volume = Math.min(1, Math.max(0, Number(state.appSettings?.notify_volume ?? 0.6)));
       if (!volume) return;
       const t = ctx.currentTime + 0.02;
       const master = ctx.createGain();
-      master.gain.value = 0.42 * volume;
+      master.gain.value = (style === 'chime' ? 0.22 : 0.3) * volume;
       const tone = ctx.createBiquadFilter();
       tone.type = 'lowpass';
-      tone.frequency.value = 5200;
+      tone.frequency.value = style === 'chime' ? 3200 : 1800;
       master.connect(tone);
       tone.connect(ctx.destination);
-      [[1046.5, 0], [1318.5, 0.09], [1568.0, 0.18]].forEach(([freq, offset], i) => {
-        [[1, 1, 'sine'], [2.76, 0.18, 'sine'], [1, 0.22, 'triangle']].forEach(([ratio, level, type]) => {
+      const notes = style === 'chime' ? [[659.3, 0, 0.9], [987.8, 0.11, 1.2]] : [[523.3, 0, 0.16]];
+      notes.forEach(([freq, offset, tail]) => {
+        [[1, 1], [2.01, 0.12]].forEach(([ratio, level]) => {
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
-          osc.type = type;
+          osc.type = 'sine';
           osc.frequency.value = freq * ratio;
           const start = t + offset;
-          const tail = i === 2 ? 1.1 : 0.55;
           gain.gain.setValueAtTime(0.0001, start);
-          gain.gain.exponentialRampToValueAtTime(level, start + 0.012);
-          gain.gain.exponentialRampToValueAtTime(0.0001, start + tail * (ratio > 1 ? 0.45 : 1));
+          gain.gain.exponentialRampToValueAtTime(level, start + 0.006);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + tail * (ratio > 1 ? 0.4 : 1));
           osc.connect(gain);
           gain.connect(master);
           osc.start(start);
@@ -476,7 +517,7 @@
         content.appendChild(el('button', { class: 'tool-more tool-toggle', type: 'button', 'data-tool-toggle': activity.id, text: 'Collapse' }));
       }
     }
-    row.appendChild(el('div', { class: 'tool-body' }, el('span', { class: 'tool-elbow', 'aria-hidden': 'true', text: '⎿' }), content));
+    row.appendChild(el('div', { class: 'tool-body' }, el('span', { class: 'tool-elbow', 'aria-hidden': 'true', text: '└' }), content));
     return row;
   }
 
@@ -731,7 +772,7 @@
     );
     row.appendChild(head);
 
-    const body = el('div', { class: 'tool-body' }, el('span', { class: 'tool-elbow', 'aria-hidden': 'true', text: '⎿' }));
+    const body = el('div', { class: 'tool-body' }, el('span', { class: 'tool-elbow', 'aria-hidden': 'true', text: '└' }));
     const content = el('div', { class: 'tool-content' });
     body.appendChild(content);
 
@@ -847,7 +888,7 @@
     return el('div', { class: 'tool-list' }, cards, tail);
   }
 
-  // Claude Code's status line while a step runs:  ✻ Reading the workspace…
+  // Status line while a step runs: the thinking glyph, then "Reading the workspace…"
   const RUNNING_VERBS = { Read: 'Reading the workspace', List: 'Reading the workspace', Search: 'Searching the workspace',
     Bash: 'Running a command', Write: 'Writing files', Update: 'Editing files', 'Generate image': 'Generating an image' };
   function renderRunningLine(lane) {
@@ -857,7 +898,7 @@
     const running = last && !activityStatus(last.status).cls;
     const verb = running ? (RUNNING_VERBS[toolLabel(last)] || 'Working') : 'Thinking';
     return el('div', { class: 'term-running', role: 'status' },
-      el('span', { class: 'term-star', 'aria-hidden': 'true', text: '✻' }), el('span', { text: `${verb}…` }));
+      thinkGlyph(), el('span', { text: `${verb}…` }));
   }
 
   function renderTermHead(turn) {
@@ -1001,7 +1042,9 @@
     // With folder tools, the model's raw reply contains <tool> call blocks.
     // Those are rendered as tool cards; the answer text must not show the
     // markup itself (nor a half-streamed tag at the end).
-    const raw = lane.text || '';
+    let raw = lane.streaming && lane._shown != null ? (lane.text || '').slice(0, lane._shown) : (lane.text || '');
+    // arena.ai's saved copy repeats a generated picture as a markdown image tag; the card already shows it.
+    if (lane.media?.length) raw = raw.replace(/!\[[^\]]*\]\([^)]*\)/g, '').trim();
     const hadTools = (lane.activities || []).some((item) => item.kind === 'tool')
       || (lane.permissions || []).length > 0;
     if (!hadTools || !raw.includes('<')) return raw;
@@ -1037,7 +1080,7 @@
     _laneStartedAt.delete(lane);
   }
 
-  // Claude Code style status: "✻ Running Bash… 12s" / "✻ Thinking… 3s".
+  // Status: glyph + "Running Bash… 12s" / "Thinking… 3s".
   function renderGeneratingLabel(lane) {
     if (!_laneStartedAt.has(lane)) _laneStartedAt.set(lane, Date.now());
     const startedAt = _laneStartedAt.get(lane);
@@ -1056,7 +1099,7 @@
     };
     tick();
     return el('span', { class: 'generating-label', role: 'status' },
-      el('span', { class: 'generating-star', 'aria-hidden': 'true', text: '✻' }),
+      thinkGlyph(),
       el('span', { text: `${text}…` }),
       timer
     );
@@ -1064,7 +1107,7 @@
 
   function renderAssistantLane(lane, turn, key, totalLanes) {
     const card = el('article', {
-      class: `message-assistant assistant-lane${lane.streaming ? ' is-streaming' : ''}`,
+      class: `message-assistant assistant-lane lane-${key}${lane.streaming ? ' is-streaming' : ''}`,
       'aria-label': `${lane.modelName || (key === 'b' ? "Model B" : "Model A")}, response`
     });
     const avatarColor = safeColor(lane.modelColor) || '#bdd3c1';
@@ -1100,7 +1143,7 @@
     card.appendChild(head);
 
     if (lane.reasoning) {
-      const details = el('details', { class: 'reasoning' },
+      const details = el('details', { class: 'reasoning', open: uiPref('showReasoning') === '1' },
         el('summary', { text: lane.demo ? "Thinking · demo" : "Thinking" }),
         el('div', { class: 'reasoning-content', text: lane.reasoning })
       );
@@ -1115,18 +1158,14 @@
     if (showTypewriter) {
       // Reuse one typewriter per lane: every stream event re-renders the
       // card, and a fresh element would restart (and never finish) its phrase.
-      let typewriter = _laneTypewriters.get(lane);
-      if (!typewriter || typewriter._dead) {
-        typewriter = createThinkingTypewriter();
-        _laneTypewriters.set(lane, typewriter);
-      }
-      markdown.appendChild(typewriter);
+      markdown.appendChild(createThinkingTypewriter());
       if (inTypewriterWindow && visibleText) {
         const remaining = lane.typewriterUntil - Date.now();
         setTimeout(() => { lane.typewriterUntil = 0; scheduleChatRender(); }, remaining);
       }
     } else {
       if (visibleText) markdown.appendChild(renderMarkdown(visibleText));
+      if (lane.streaming && lane._runs) fadeTail(markdown, lane._runs);
     }
     if (lane.streaming && visibleText && !showTypewriter) markdown.appendChild(el('span', { class: 'stream-cursor', 'aria-hidden': 'true' }));
     // Claude order: thinking, then the work (tool rows, approvals), then the
@@ -1156,7 +1195,7 @@
       flush();
       const rest = rawText.slice(cursor);
       markdown.textContent = '';
-      if (showTypewriter) markdown.appendChild(_laneTypewriters.get(lane));
+      if (showTypewriter) markdown.appendChild(createThinkingTypewriter());
       else if (rest.trim()) markdown.appendChild(renderMarkdown(rest.trim()));
       if (lane.streaming && rest.trim() && !showTypewriter) markdown.appendChild(el('span', { class: 'stream-cursor', 'aria-hidden': 'true' }));
       const running = renderRunningLine(lane);
@@ -1251,7 +1290,7 @@
         });
         turn.revealed = true;
       }
-      toast("Vote counted on arena.ai. Models are revealed.", 'success', 'Battle');
+      toast(result?.local ? "Vote saved on this computer. Models are revealed." : "Vote counted on arena.ai. Models are revealed.", 'success', 'Battle');
       void loadChats({ silent: true });
     } catch (error) {
       toast(errorMessage(error), 'error', "Vote not sent");

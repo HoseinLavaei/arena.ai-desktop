@@ -1634,10 +1634,8 @@ class _FakeNativeChatEngine:
                     "triggerAddress": _NATIVE_TRIGGER,
                     "publicAccessToken": "pat-1", "ttlMs": 60000,
                     "feedbackType": "check_in", "customFeedbackArm": None}}))
-        if path == "/api/chat/trigger-session":
-            return _FakeEngineResp(200, _json.dumps({"publicAccessToken": "pat-2"}))
-        if path == "/api/chat/trigger-token":
-            return _FakeEngineResp(200, _json.dumps({"token": "pat-3"}))
+        if path == f"/api/chat/{_NATIVE_SESSION_ID}/session":
+            return _FakeEngineResp(200, "{}")
         if path.startswith("/api/connectors"):
             return _FakeEngineResp(200, _json.dumps({"connectors": [
                 {"slug": "github", "displayName": "GitHub", "description": "d",
@@ -1742,10 +1740,10 @@ def test_native_agent_followup_appends_without_recreate(web, monkeypatch):
         "agent_backend": "arena", "timezone": "Europe/Moscow"}))
     assert ev[-1]["text_a"] == "Продолжаю"
     assert len([1 for call in engine.calls if call[0].endswith("create-chat")]) == creates_before
-    assert any(call[0] == "/api/chat/trigger-session" for call in engine.calls)
+    assert any(call[0] == f"/api/chat/{_NATIVE_SESSION_ID}/session" for call in engine.calls)
     assert len(appends) == 1
     url, payload = appends[0]
-    assert url.endswith(f"/ai-proxy/realtime/v1/sessions/{_NATIVE_TRIGGER}/in/append")
+    assert url.endswith("/input") and "/api/chat/" in url and "agent-runner" not in url
     assert payload["kind"] == "message"
     assert payload["payload"]["chatId"] == _NATIVE_TRIGGER
     assert payload["payload"]["message"]["parts"][0]["text"] == "Дальше"
@@ -3957,3 +3955,34 @@ def test_gateway_session_key_tracks_tunnel(web, monkeypatch):
     monkeypatch.setattr(appmod, "_gateway", lambda: _Mgr(
         {"state": "on", "url": "https://b.trycloudflare.com", "pairing": "tok2"}))
     assert appmod._gateway_session_key() != k1
+
+
+def test_vote_failure_names_the_real_reason(web, monkeypatch):
+    appmod, c, *_ = web
+
+    class _Refused(_FakeVoteEngine):
+        checks = 0
+
+        def pairwise_vote(self, args, timeout=45):
+            return {"ok": False, "result": None, "trace": [], "reply": self.reply,
+                    "error": "Error: An unexpected response was received from the server."}
+
+        def request_human_check(self):
+            self.checks += 1
+
+    engine = _Refused()
+    monkeypatch.setattr(appmod, "ENGINE", engine)
+    _save_battle_chat(appmod)
+    body = {"value": "model_a", "pair_index": 0}
+
+    engine.reply = {"status": 403, "type": "text/html", "challenge": True}
+    r = c.post(f"/api/chats/{_BATTLE_CHAT_ID}/vote", json=body)
+    assert r.status_code == 502 and "human check" in r.get_json()["error"] and engine.checks == 1
+
+    engine.reply = {"status": 500, "type": "text/html"}
+    r = c.post(f"/api/chats/{_BATTLE_CHAT_ID}/vote", json=body)
+    assert "HTTP 500" in r.get_json()["error"]
+
+    engine.reply = None
+    r = c.post(f"/api/chats/{_BATTLE_CHAT_ID}/vote", json=body)
+    assert "unexpected response" in r.get_json()["error"]

@@ -206,8 +206,8 @@ def _generation_finished(chat_id: str = None) -> None:
         _active_generations = max(0, _active_generations - 1)
         if chat_id:
             _active_chat_ids.discard(str(chat_id))
-    if chat_id:
-        _notify("Arena Desktop", "A chat finished generating.", "done")
+    # The window tells the person once the whole reply is done (POST /api/notify);
+    # notifying here fired on every round of a multi-round reply.
 
 
 # Desktop shell (tray) installs a toast callback here: fn(title, text, kind)

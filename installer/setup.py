@@ -57,6 +57,20 @@ def make_shortcut(link: Path, target: Path) -> None:
           "$s.TargetPath='%s';$s.WorkingDirectory='%s';$s.IconLocation='%s,0';"
           "$s.Description='%s';$s.Save()") % (q(link), q(target), q(target.parent), q(target), APP_NAME)
     subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True, creationflags=NO_WINDOW)
+    refresh_icons(link, target)
+
+
+def refresh_icons(*paths: Path) -> None:
+    """An update keeps the same paths, so Explorer keeps showing the old,
+    cached icon. Tell it these files changed and to drop cached icons."""
+    try:
+        import ctypes
+        shell32 = ctypes.windll.shell32
+        for path in paths:
+            shell32.SHChangeNotify(0x00002000, 0x0005, ctypes.c_wchar_p(str(path)), None)  # UPDATEITEM, PATHW
+        shell32.SHChangeNotify(0x08000000, 0x0000, None, None)  # ASSOCCHANGED: refresh the icon cache
+    except Exception:
+        pass
 
 
 def stop_running_app() -> None:
@@ -215,7 +229,7 @@ def run_uninstall_gui_tk() -> None:
     import ctypes
     import tkinter as tk
 
-    BG, FG, MUTED, LINE, DANGER, ON_DANGER = "#1b1e1e", "#f4f0eb", "#8b958e", "#2a2f2f", "#f87171", "#2b0a0a"
+    BG, FG, MUTED, LINE, DANGER, ON_DANGER = "#191917", "#f1efe9", "#9b968c", "#34332f", "#f09d93", "#2a110d"
     root = tk.Tk()
     root.title(f"Uninstall {APP_NAME}")
     root.configure(bg=BG)
@@ -267,7 +281,7 @@ def run_gui_tk() -> None:
     import tkinter as tk
 
     BG, FG, MUTED, LINE, ACCENT, ACCENT_HOT, ON_ACCENT, ERR = (
-        "#1b1e1e", "#f4f0eb", "#8b958e", "#2a2f2f", "#34d399", "#4ee0ab", "#06251a", "#f87171")
+        "#191917", "#f1efe9", "#9b968c", "#34332f", "#8ccf9b", "#b2e3bb", "#0e1f12", "#f09d93")
     W, H = 480, 330
     SANS = "Segoe UI"
     existing = (INSTALL_DIR / EXE_NAME).is_file()
@@ -295,14 +309,15 @@ def run_gui_tk() -> None:
     head.pack(fill="x")
     logo = tk.Canvas(head, width=44, height=44, bg=BG, highlightthickness=0)
     logo.pack(side="left")
-    k = 44 / 512
-    pts = lambda *xy: [c for x, y in zip(xy[::2], xy[1::2]) for c in ((256 + x) * k, (256 + y) * k)]  # noqa: E731
-    r = 9
+    r = 8
     logo.create_polygon(r, 0, 44 - r, 0, 44, 0, 44, r, 44, 44 - r, 44, 44, 44 - r, 44, r, 44, 0, 44, 0, 44 - r, 0, r, 0, 0,
-                        smooth=True, fill="#252523", outline="")
-    for line in ((-120, -100, 120, -100), (-90, -100, -90, 100), (0, -100, 0, 100), (90, -100, 90, 100),
-                 (-120, 100, 120, 100), (-120, -100, 0, -160, 120, -100)):
-        logo.create_line(*pts(*line), fill="#F4F0EB", width=2, capstyle="round", joinstyle="round")
+                        smooth=True, fill="#22211e", outline="")
+    k, o = 44 / 512 * 10, 44 / 512 * 96  # the mark sits on a 32-unit grid, scaled like app-icon.svg
+    pts = lambda *xy: [c for x, y in zip(xy[::2], xy[1::2]) for c in (o + x * k, o + y * k)]  # noqa: E731
+    logo.create_polygon(*pts(4, 27, 12.6, 5, 15.7, 5, 8.6, 27), fill="#f1efe9", outline="")
+    logo.create_polygon(*pts(28, 27, 19.4, 5, 16.3, 5, 23.4, 27), fill="#f1efe9", outline="")
+    cx, cy, cr = o + 16 * k, o + 21 * k, 2.6 * k
+    logo.create_oval(cx - cr, cy - cr, cx + cr, cy + cr, fill="#8ccf9b", outline="")
     titles = tk.Frame(head, bg=BG)
     titles.pack(side="left", padx=14)
     tk.Label(titles, text=APP_NAME, bg=BG, fg=FG, font=(SANS, 15, "bold"), anchor="w").pack(anchor="w")
@@ -539,7 +554,7 @@ def run_webview(mode: str) -> None:
     api._window = webview.create_window(
         "Arena Desktop Setup" if mode == "install" else "Uninstall Arena Desktop", html=html, js_api=api,
         width=440, height=680 if mode == "install" else 660, resizable=False, frameless=True, easy_drag=True,
-        background_color="#121514")
+        background_color="#191917")
     hook = os.environ.get("ARENA_SETUP_AUTOCLICK")  # automated screenshots only
     if hook:
         def autoclick() -> None:

@@ -42,6 +42,7 @@
   function openPopover(trigger, { title, subtitle, content, wide = false, menu = false, initialFocus = null, onClose = null, role = 'dialog' }) {
     closePopover(false);
     if (!trigger || !els.popoverRoot) return null;
+    if (els.agentPanel?.hidden && els.agentPanel.contains(trigger)) setAgentPanelOpen(true);
     const node = el('div', {
       class: `popover${wide ? ' popover-wide' : ''}${menu ? ' popover-menu' : ''}`,
       role,
@@ -141,7 +142,7 @@
   function openModePopover(trigger = els.modeButton) {
     if (!trigger) return;
     const list = el('div', { class: 'popover-list', role: 'listbox', 'aria-label': 'Mode' });
-    MODES.forEach((mode) => {
+    MODES.filter((mode) => (ownMode() ? mode.id !== 'agent' : !mode.ownOnly)).forEach((mode) => {
       list.appendChild(popoverOption({
         title: mode.title,
         desc: mode.desc,
@@ -290,16 +291,37 @@
     }
     const anchor = trigger || els.modelsNavBtn || els.modeButton;
     if (!anchor) return;
-    const effectiveLane = lane === 'b' && state.mode === 'side-by-side' ? 'b' : 'a';
-    const content = el('div');
+    const effectiveLane = lane === 'b' && twoModels() ? 'b' : 'a';
+    const content = el('div', { class: 'model-picker' });
     const searchWrap = el('div', { class: 'popover-search' }, iconEl('search'));
-    const searchInput = el('input', { type: 'search', placeholder: "Find a model or laboratory", autocomplete: 'off', 'aria-label': "Search for a model" });
+    const searchInput = el('input', { type: 'search', placeholder: "Search models or labs", autocomplete: 'off', 'aria-label': "Search for a model" });
     searchWrap.appendChild(searchInput);
     content.appendChild(searchWrap);
+    // Modality tabs, as on arena.ai. A tab loads that modality's models; in a
+    // started chat, changing modality asks first and opens a new chat.
+    const tabModalities = ownMode() ? MODALITIES.filter((m) => ['text', 'code', 'search'].includes(m.id))
+      : MODALITIES.filter((m) => m.id !== 'auto' && !selectionIssue(state.mode, m.id));
+    if (tabModalities.length > 1) {
+      const tabs = el('div', { class: 'picker-tabs', role: 'tablist', 'aria-label': 'Model type' });
+      tabModalities.slice().reverse().forEach((m) => {
+        const tab = el('button', {
+          class: 'picker-tab', type: 'button', role: 'tab',
+          'aria-selected': String(state.modality === m.id), 'aria-label': m.label, 'data-tip': m.label
+        }, iconEl(m.icon));
+        tab.addEventListener('click', async () => {
+          if (state.modality === m.id) return;
+          closePopover();
+          const ok = await changeModality(m.id);
+          if (ok && state.modality === m.id) openModelPicker(effectiveLane, anchor);
+        });
+        tabs.appendChild(tab);
+      });
+      content.appendChild(tabs);
+    }
     const list = el('div', { class: 'popover-list', role: 'listbox', 'aria-label': `Model ${effectiveLane.toUpperCase()}` });
     content.appendChild(list);
     const footer = el('div', { class: 'popover-foot' },
-      el('span', { class: 'modal-copy', style: { margin: '0', fontSize: '9px' }, text: `${modalityMeta(state.modality).label} · ${state.models.length} of models` }),
+      el('span', { class: 'popover-foot-note', text: `${state.models.length} ${modalityMeta(state.modality).label.toLowerCase()} models${ownMode() ? ' on your keys' : ' on arena.ai'}` }),
       (state.mode === 'direct' && state.modality === 'text' && effectiveLane === 'a')
         ? el('button', {
           class: 'button button-small button-quiet', type: 'button',
@@ -351,20 +373,20 @@
         : filtered;
       sequence.forEach((model, index) => {
         if (recentModels.length && index === 0) list.appendChild(el('div', { class: 'popover-group-label', text: 'Recent' }));
-        if (recentModels.length && index === recentModels.length) list.appendChild(el('div', { class: 'popover-group-label', text: 'All models' }));
+        if (index === recentModels.length) list.appendChild(el('div', { class: 'popover-group-label', text: query ? 'Results' : ownMode() ? `Your ${modalityMeta(state.modality).label.toLowerCase()} models` : `${modalityMeta(state.modality).label} models · ranked by arena score` }));
         const conflicts = effectiveLane === 'b' && String(state.modelAId) === String(model.id);
         const capsText = (model.capabilities || []).join(' ').toLowerCase();
         const elo = eloForModel(model);
-        const meta = [
-          elo?.rank ? `Elo #${elo.rank}` : (model.rank ? `#${model.rank}` : ''),
-          elo?.score ? `${elo.score}` : (model.arena_score ? `rating ${model.arena_score}` : ''),
+        const score = elo?.score || model.arena_score || '';
+        const traits = [
           (capsText.includes('vision') || capsText.includes('image')) ? 'Vision' : '',
           (capsText.includes('pdf') || capsText.includes('document')) ? 'Docs' : '',
-          /(mini|flash|lite|haiku|nano)/i.test(`${model.id || ''} ${model.name || ''}`) ? 'Light (saves daily balance)' : ''
-        ].filter(Boolean).join(' · ');
+          /(mini|flash|lite|haiku|nano)/i.test(`${model.id || ''} ${model.name || ''}`) ? 'Light' : ''
+        ].filter(Boolean);
+        const meta = score ? String(score) : '';
         const option = popoverOption({
           title: model.name,
-          desc: `${model.org || "Unknown organization"}${model.capabilities.length ? ` · ${model.capabilities.slice(0, 3).join(' · ')}` : ''}`,
+          desc: [model.org || (model.byok ? 'Your API key' : ''), ...traits, ...(model.byok ? model.capabilities.slice(0, 2) : [])].filter(Boolean).join(' · '),
           icon: '',
           selected: String(selectedId) === String(model.id),
           disabled: conflicts,
@@ -387,7 +409,7 @@
         const isHidden = hidden.has(String(model.id));
         const favBtn = el('span', { class: `model-pin${isFav ? ' is-fav' : ''}`, role: 'button', tabindex: '-1',
           title: isFav ? 'Unpin from top' : 'Pin to top', 'aria-label': isFav ? 'Unpin model' : 'Pin model' },
-          el('span', { class: 'model-pin-glyph', text: isFav ? '★' : '☆' }));
+          iconEl('pin'));
         favBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleModelPin(FAV_KEY, model.id); renderModelOptions(); });
         option.appendChild(favBtn);
         const hideBtn = el('span', { class: 'model-pin', role: 'button', tabindex: '-1',
@@ -406,8 +428,8 @@
     renderModelOptions();
 
     openPopover(anchor, {
-      title: `Select a model ${effectiveLane.toUpperCase()}`,
-      subtitle: `${modeMeta(state.mode).label} · ${modalityMeta(state.modality).label} · only available in Arena`,
+      title: twoModels() ? `Model ${effectiveLane.toUpperCase()}` : 'Model',
+      subtitle: `${modeMeta(state.mode).label} · ${modalityMeta(state.modality).label}`,
       content,
       wide: true,
       initialFocus: searchInput
@@ -708,14 +730,37 @@
       const data = await API.runLocalState(runLocal.id);
       renderRunLocal(data);
       if (data.running) runLocal.timer = window.setTimeout(pollRunLocal, (data.urls || []).length ? 8000 : 1500);
-      else runLocal.id = null;
+      else {
+        runLocal.id = null;
+        if (/MODULE_NOT_FOUND|Cannot find module/.test(String(data.log || ''))) {
+          offerNodeRepair('npm on this PC is broken: part of Node.js is missing (npm reports MODULE_NOT_FOUND).');
+        }
+      }
     } catch {
       runLocal.id = null;
       renderRunLocal(null);
     }
   }
 
+  function offerNodeRepair(message) {
+    mountModal({
+      title: 'npm needs a repair',
+      size: 'small',
+      content: el('p', { class: 'modal-copy', text: `${message} Repair reinstalls Node.js LTS with winget in a window you can watch. Your projects are not touched.` }),
+      actions: [
+        { label: 'Not now', variant: 'quiet' },
+        { label: 'Repair Node.js', variant: 'primary', autofocus: true, onClick: async () => {
+          try {
+            await API.request('/api/components/install', { method: 'POST', body: { id: 'node', repair: true } });
+            toast('The Node.js installer opened. When it finishes, press Run again.', 'info', 'Repairing Node.js');
+          } catch (error) { toast(errorMessage(error), 'error', 'Repair did not start'); }
+        } }
+      ]
+    });
+  }
+
   async function startRunLocal() {
+    if (state.generating) { toast('Wait for the reply to finish, then run the project.', 'info', 'Run on this PC'); return; }
     const folder = state.workspacePanelRoot || state.workspace;
     if (!folder) { toast('Choose the project folder first.', 'warning', 'Run on this PC'); return; }
     if (runLocal.id) await stopRunLocal();
@@ -727,7 +772,8 @@
       toast(`${data.cmd} in ${data.folder}`, 'info', 'Running on this PC');
       runLocal.timer = window.setTimeout(pollRunLocal, 1500);
     } catch (error) {
-      toast(errorMessage(error), 'error', 'Could not run the project');
+      if (error?.details?.code === 'npm_broken') offerNodeRepair(errorMessage(error));
+      else toast(errorMessage(error), 'error', 'Could not run the project');
     } finally {
       els.workspaceRunButton?.removeAttribute('aria-busy');
     }

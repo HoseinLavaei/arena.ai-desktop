@@ -817,6 +817,71 @@ def _remote_last_reply(eval_id: str, sent: str = ""):
     return text, finished, failure
 
 
+def _remote_last_media(eval_id: str, sent: str = ""):
+    """Arena's copy of the newest image/video answer: {lane: (media, status, failure)}.
+    None when unreadable; {} when arena has not stored an answer to this prompt yet."""
+    try:
+        session, error, _status = _arena_get_json(
+            contracts.PATHS["evaluation"].format(eval_id=urllib.parse.quote(str(eval_id))), timeout=30)
+    except Exception:
+        return None
+    if error or not isinstance(session, dict):
+        return None
+    raw = [m for m in (session.get("messages") or []) if isinstance(m, dict)]
+    raw.sort(key=lambda m: str(m.get("createdAt") or ""))
+    tail, prompt = [], None
+    for m in reversed(raw):
+        role = str(m.get("role") or "").lower()
+        if role == "user":
+            prompt = m
+            break
+        if role == "assistant":
+            tail.append(m)
+    if sent and (prompt is None or not _same_prompt(sent, history_sync.message_text(prompt))):
+        return {}
+    found = {}
+    for m in tail:
+        lane = "b" if str(m.get("participantPosition") or "a").lower() == "b" else "a"
+        found[lane] = (contracts.find_media(m.get("experimental_attachments") or []),
+                       str(m.get("status") or "").lower(), m.get("failureReason"))
+    return found
+
+
+def _recover_media(conv, sent: str):
+    """The stream ended without the picture. Arena keeps working on its side, so
+    read the result from its copy of the chat. Never sends the prompt again: every
+    image or video request costs credits. Yields SSE; returns (shown, failure)."""
+    eval_id = conv.get("eval_id")
+    if not eval_id:
+        return False, None
+    deadline = time.time() + (900 if conv.get("modality") == "video" else 480)
+    expected = 2 if conv.get("mode") in ("battle", "side-by-side") else 1
+    yield _sse({"type": "notice", "text": "arena.ai has not sent the result yet. Checking arena.ai's copy of "
+                "the chat (the request is not sent again)…"})
+    misses = 0
+    while True:
+        got = _remote_last_media(eval_id, sent)
+        if got is None:
+            misses += 1
+            if misses >= 3:
+                return False, None
+        else:
+            misses = 0
+            done = [v for v in got.values() if v[0] or v[2] or v[1] == "failed"]
+            if len(done) >= expected:
+                shown = False
+                for lane, (media, _state, _why) in got.items():
+                    for m in media:
+                        shown = True
+                        yield _sse(dict(m, type="media", model=lane))
+                        yield from _save_media(m, lane, conv)
+                why = next((str(v[2] or "The generation failed") for v in got.values() if not v[0]), None)
+                return shown, why
+        if _stopped() or time.time() >= deadline:
+            return False, None
+        yield from _wait_for(lambda: False, 8)
+
+
 def _recover_reply(conv, partial: str = "", sent: str = ""):
     """The stream broke after arena took the message. Arena keeps working on
     its side, so read the reply from arena's copy of the chat (until it is
@@ -913,6 +978,18 @@ def _turn_auto(client, content, conv):
             if ptype in ("media", "preview", "webdev", "files_written", "files"):
                 saw_artifact = True
             yield item
+
+        if (conv.get("modality") in ("image", "video") and conv.get("_delivered") and not saw_artifact
+                and not conv.get("media_saved") and not _stopped()):
+            shown, why = yield from _recover_media(conv, send_content)
+            if not shown:
+                what = str(conv.get("modality"))
+                yield _sse({"type": "error", "code": "no_reply", "retry": True, "message": (
+                    f"arena.ai could not make this {what}: {why}." if why else
+                    f"arena.ai took the request, but no {what} arrived. It may still finish there: use Refresh from arena.ai.")
+                    + " It was not sent again automatically, because each try uses credits."})
+            _tl.error = None
+            return merged(out)
 
         failed = False
         fail_err = None

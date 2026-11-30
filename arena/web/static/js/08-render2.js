@@ -555,41 +555,43 @@
     const p = state.pulse;
     if (p && p.left <= 0 && !state.limitToastShown) {
       state.limitToastShown = true;
-      toast(`Arena's daily credits are used up.${p.reset ? ` They refresh at ${clockText(p.reset)}.` : ''} Replies stop until then.`, 'warning', 'Daily limit reached');
+      toast(`You've used all of today's arena.ai credits.${p.reset ? ` They reset at ${clockText(p.reset)}.` : ''}`, 'warning', 'Daily limit reached');
+    } else if (p && p.left > 0 && p.left <= 10 && !state.lowToastShown) {
+      state.lowToastShown = true;
+      toast(`${100 - p.left}% of today's arena.ai credits used.${p.reset ? ` Resets at ${clockText(p.reset)}.` : ''}`, 'info', 'Usage');
     }
     if (p && p.left > 0) state.limitToastShown = false;
   }
 
-  // Arena's own meter (/api/me/pulse): the percent of today's credits left. Nothing here is estimated.
+  // Arena's pulse is the share of today's credits LEFT. People think in
+  // "used" (Claude shows "4% used"), so the number, the bar and the colour
+  // all follow used = 100 - left. Earlier builds mixed the two.
+  function usageReading(p = state.pulse) {
+    if (!p) return null;
+    const used = Math.max(0, Math.min(100, 100 - Number(p.left)));
+    // A cached reading can outlive its window: never show a reset time that has passed.
+    const later = p.reset && new Date(p.reset * 1000).toDateString() !== new Date().toDateString();
+    const reset = p.reset && p.reset * 1000 > Date.now() ? `${clockText(p.reset)}${later ? ' tomorrow' : ''}` : '';
+    const level = used >= 90 ? 'danger' : used >= 70 ? 'warn' : 'ok';
+    return { used, reset, level };
+  }
+
   function renderUsageBar() {
     if (!els.usageBarWrap || !els.usageBarFill || !els.usageBarLabel) return;
-    const p = state.pulse;
-    // Own-API-key chats do not use Arena's daily balance; the provider bills them.
-    if (!p || state.demo || ownMode()) {
+    // Own-API-key chats do not use Arena's daily credits; the provider bills them.
+    const reading = !state.demo && !ownMode() ? usageReading() : null;
+    if (!reading) {
       els.usageBarWrap.hidden = true;
       return;
     }
     els.usageBarWrap.hidden = false;
-    const used = Math.max(0, Math.min(100, 100 - p.left));
-    let label;
-    if (p.left <= 0) {
-      label = `Daily limit reached${p.reset ? ` \u2014 credits refresh at ${clockText(p.reset)}` : ''}`;
-    } else {
-      label = `${p.left}% of today's credits left`;
-      if (p.left <= 15) label += ' \u2014 running low';
-      if (p.reset) {
-        const diff = p.reset * 1000 - Date.now();
-        if (diff > 0) {
-          const h = Math.floor(diff / 3600000);
-          const m = Math.floor((diff % 3600000) / 60000);
-          label += h > 0 ? `, refresh in ${h}h ${m}m` : `, refresh in ${m}m`;
-        }
-      }
-    }
-    els.usageBarFill.style.width = `${used}%`;
-    els.usageBarFill.classList.toggle('warn', used >= 70 && used < 90);
-    els.usageBarFill.classList.toggle('danger', used >= 90);
-    els.usageBarLabel.textContent = label;
+    els.usageBarFill.style.transform = `scaleX(${reading.used / 100})`;
+    els.usageBarWrap.dataset.level = reading.level;
+    els.usageBarLabel.textContent = `${reading.used}% used`;
+    const reset = els.usageBarReset || (els.usageBarReset = document.getElementById('usageBarReset'));
+    if (reset) reset.textContent = reading.used >= 100 ? `Limit reached · resets ${reading.reset || 'later today'}`
+      : reading.reset ? `Resets at ${reading.reset}` : '';
+    els.usageBarWrap.title = `arena.ai daily credits: ${reading.used}% used${reading.reset ? `, resets at ${reading.reset}` : ''}. Open usage.`;
   }
 
   function activeTodos() {

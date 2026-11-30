@@ -319,3 +319,13 @@ def start_install(cid: str, method: Optional[str] = None) -> Dict[str, Any]:
     else:
         return {"ok": False, "error": f"No installer for: {cid}"}
     return {"ok": True}
+
+
+def repair_node() -> Dict[str, Any]:
+    """Reinstall Node.js over a broken copy (npm missing files). Visible console, user can watch."""
+    if not shutil.which("winget"):
+        return {"ok": False, "error": "winget is not available. Download Node.js from nodejs.org and run its installer; choose Repair."}
+    _spawn_console(["winget", "install", "-e", "--id", PACKAGES["node"]["winget"], "--force",
+                    "--accept-source-agreements", "--accept-package-agreements"])
+    _set_job("node", state="installer_started", progress=100, error=None)
+    return {"ok": True, "method": "winget"}

@@ -24,6 +24,28 @@ def site():
     thread.join(timeout=3)
 
 
+def open_drawer(page):
+    if page.locator('#mobileMenuBtn').get_attribute('aria-expanded') != 'true':
+        page.locator('#mobileMenuBtn').click()
+    page.locator('#sidebar').wait_for()
+
+
+def open_workspace(page):
+    if not page.locator('#workspacePanel').is_visible():
+        page.locator('#workspacePanelTopButton').click()
+    page.locator('#workspacePanel').wait_for()
+
+
+def open_agent_panel(page):
+    if not page.locator('#agentPanel').is_visible():
+        page.locator('#agentIntegrationButton').click()
+    page.locator('#agentPanel').wait_for()
+
+
+def new_chat(page):
+    page.locator('#railNewChat').click()
+
+
 def choose_mode(page, label):
     page.locator('#modeButton').click()
     page.locator('.popover-menu .popover-option', has_text=label).first.click()
@@ -99,6 +121,7 @@ def test_demo_and_real_history_contract(site):
             return route.fulfill(status=200, content_type='application/json', body=json.dumps(values.get(path, {'ok': True})))
         page.route('**/api/**', api)
         page.goto(site, wait_until='networkidle')
+        open_drawer(page)
         page.get_by_role('button', name='Open chat: Test chat').click()
         page.get_by_text('Saved answer A').wait_for()
         page.get_by_text('Saved answer B').wait_for()
@@ -255,13 +278,15 @@ def test_v4_workspace_connectors_cloud_chats_and_agent_reasoning(site):
         page.goto(site + '/?demo=1', wait_until='networkidle')
 
         assert page.locator('#stopButton').is_hidden()
-        assert page.locator('#workspacePanel').is_visible()
+        assert page.locator('#workspacePanel').is_hidden()
+        open_workspace(page)
         page.locator('#workspaceTree').get_by_text('README.md').wait_for()
         page.locator('#workspaceTree').get_by_text('README.md').click()
         page.locator('.file-preview-markdown').get_by_text('The real local folder was not read').wait_for()
         page.get_by_role('button', name='Close', exact=True).click()
         page.locator('#connectorList').get_by_text('filesystem').first.wait_for()
 
+        open_drawer(page)
         sidebar = page.locator('#chatList').inner_text()
         assert 'Recent' in sidebar and 'Only on arena.ai' in sidebar
         assert page.locator('.cloud-chat-badge').count() == 0
@@ -364,6 +389,7 @@ def test_v41_stale_status_cannot_flip_agent_back_to_direct(site):
         page.goto(site, wait_until='networkidle')
         page.wait_for_function("document.querySelector('#modeLabel')?.textContent.trim() === 'Direct'", timeout=10000)
 
+        open_workspace(page)
         page.locator('#connectorList').get_by_text('GitHub').first.wait_for()
         panel = page.locator('#connectorList').inner_text()
         assert 'arena connectors' in panel.lower()
@@ -403,6 +429,7 @@ def test_v41_demo_arena_connectors_connect_flow(site):
         errors = []
         page.on('pageerror', lambda err: errors.append(str(err)))
         page.goto(site + '/?demo=1', wait_until='networkidle')
+        open_workspace(page)
         page.locator('#connectorList').get_by_text('GitHub').first.wait_for()
         assert 'Drive' in page.locator('#connectorList').inner_text()
         assert 'Supabase' in page.locator('#connectorList').inner_text()
@@ -475,6 +502,7 @@ def test_v42_demo_agent_kinds_and_direct_tools_toggle(site):
         # Workspace Sync: the switch next to the permission chip controls
         # whether Direct gets the folder-tools loop on this computer, and it
         # is visible right away (not only after a mode is picked).
+        open_agent_panel(page)
         chip = page.locator('#workspaceSyncChip')
         chip.wait_for(state='visible')
         assert 'Workspace Sync' in chip.inner_text()
@@ -485,8 +513,9 @@ def test_v42_demo_agent_kinds_and_direct_tools_toggle(site):
         chip.click()
         page.wait_for_function(
             "() => document.querySelector('#workspaceSyncToggle').checked", timeout=5000)
-        # The switch stays in the toolbar in Agent Mode too.
+        # The switch is offered in Agent Mode too.
         choose_mode(page, 'Agent Mode')
+        open_agent_panel(page)
         chip.wait_for(state='visible')
         assert page.locator('#workspaceSyncToggle').is_checked()
         assert not errors
@@ -543,7 +572,7 @@ def test_v461_new_chat_unlocks_model_selection_without_typing(site):
 
         # ...but a freshly created chat must be editable immediately, before
         # the user types into the composer or clicks anywhere else.
-        page.locator('#newChatBtn').click()
+        new_chat(page)
         page.wait_for_timeout(300)
         assert page.locator('[data-model-picker]').first.is_enabled()
         assert page.locator('#modelsNavBtn').is_enabled()
@@ -565,6 +594,7 @@ def test_v461_new_chat_unlocks_model_selection_without_typing(site):
         page.wait_for_function("document.querySelector('#modalityLabel')?.textContent.trim() === 'Code'", timeout=10000)
         page.wait_for_function("document.querySelectorAll('.message-turn').length === 0", timeout=5000)
         # First Code message with Workspace Sync unable to save files: explain and ask.
+        open_agent_panel(page)
         page.locator('#workspaceSyncChip').click()
         page.wait_for_function("() => !document.querySelector('#workspaceSyncToggle').checked", timeout=5000)
         page.locator('#prompt').fill('Build a landing page')
@@ -602,8 +632,7 @@ def test_v462_ui_cleanup_and_workspace_cards(site):
         assert 'privacy-policy' in (legal.nth(1).get_attribute('href') or '')
         assert 'cookie-policy' in (legal.nth(2).get_attribute('href') or '')
 
-        if not page.locator('#workspacePanel').is_visible():
-            page.locator('#workspacePanelNavBtn').click()
+        open_workspace(page)
         page.locator('.workspace-card').wait_for(timeout=10000)
         page.locator('.workspace-tree-root').wait_for(timeout=10000)
         assert page.locator('#workspaceTree .workspace-tree-size').count() == 0
@@ -623,26 +652,9 @@ def test_v47_resize_layout_and_local_mcp_add(site):
         page.goto(site + '/?demo=1', wait_until='networkidle')
 
         assert page.locator('#accountName').inner_text().strip() == 'Demo User'
-        if not page.locator('#workspacePanel').is_visible():
-            page.locator('#workspacePanelNavBtn').click()
-        page.locator('#sidebarResize').wait_for()
+        open_workspace(page)
         page.locator('#workspaceResize').wait_for()
         page.locator('#workspaceSplitResize').wait_for()
-
-        before = page.evaluate(
-            "parseInt(getComputedStyle(document.documentElement).getPropertyValue('--sidebar-width'))")
-        box = page.locator('#sidebarResize').bounding_box()
-        assert box
-        page.mouse.move(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
-        page.mouse.down()
-        page.mouse.move(box['x'] + box['width'] / 2 + 54, box['y'] + box['height'] / 2, steps=8)
-        page.mouse.up()
-        page.wait_for_timeout(500)
-        after = page.evaluate(
-            "parseInt(getComputedStyle(document.documentElement).getPropertyValue('--sidebar-width'))")
-        assert after > before
-        saved = page.evaluate("JSON.parse(localStorage.getItem('arenaDesktop.layout.v1') || '{}')")
-        assert saved.get('sidebarWidth') == after
 
         add = page.locator('.connector-group-row button', has_text='Add').first
         add.wait_for(timeout=10000)
@@ -743,7 +755,7 @@ def test_v47_battle_lane_error_avatar_and_model_logo(site):
         assert chat_bodies and chat_bodies[-1].get('mode') == 'battle'
 
         # A new Direct chat uses the OpenAI organization logo in the model pill.
-        page.locator('#newChatBtn').click()
+        new_chat(page)
         choose_mode(page, 'Direct')
         page.locator('[data-model-picker] .model-org-logo').first.wait_for(timeout=10000)
         assert not errors
@@ -776,7 +788,7 @@ def test_v48_attachments_minimal_menus_and_settings(site):
         page.locator('#stopButton').wait_for(state='hidden', timeout=30000)
 
         # New chat: markdown is refused in Battle, accepted in Agent Mode.
-        page.locator('#newChatBtn').click()
+        new_chat(page)
         page.wait_for_timeout(400)
         page.locator('#fileInput').set_input_files(
             {'name': 'notes.md', 'mimeType': 'text/markdown', 'buffer': b'# notes'})
@@ -791,9 +803,11 @@ def test_v48_attachments_minimal_menus_and_settings(site):
         assert page.locator('.attachment-chip').count() == 0
 
         # Minimalist workspace + permissions menus (same list as the modes).
+        open_agent_panel(page)
         page.locator('#workspaceButton').click()
         page.locator('.popover-menu .popover-option', has_text='Change folder').first.wait_for()
         page.keyboard.press('Escape')
+        open_agent_panel(page)
         page.locator('#permissionButton').click()
         popover = page.locator('.popover-menu')
         popover.get_by_text('Accept edits').wait_for()
@@ -835,6 +849,7 @@ def test_v49_centered_composer_uniform_chips_resize_and_connector_switches(site)
 
         # Every composer control is the same 32px rounded-rectangle height.
         choose_mode(page, 'Direct')
+        open_agent_panel(page)
         heights = page.evaluate("""() => {
           const sels = ['#attachButton', '#workspaceButton', '#modalityButton',
                         '#modeButton', '#permissionButton', '.model-strip .model-pill'];
@@ -850,17 +865,8 @@ def test_v49_centered_composer_uniform_chips_resize_and_connector_switches(site)
             "() => getComputedStyle(document.querySelector('#modeButton')).borderRadius")
         assert radius == '8px', radius
 
-        # Resize really resizes: sidebar and workspace panel pixel widths move.
-        sidebar_before = page.locator('#sidebar').bounding_box()['width']
-        handle = page.locator('#sidebarResize').bounding_box()
-        page.mouse.move(handle['x'] + handle['width'] / 2, handle['y'] + 200)
-        page.mouse.down()
-        page.mouse.move(handle['x'] + handle['width'] / 2 + 70, handle['y'] + 200, steps=8)
-        page.mouse.up()
-        page.wait_for_timeout(250)
-        sidebar_after = page.locator('#sidebar').bounding_box()['width']
-        assert sidebar_after > sidebar_before + 50, (sidebar_before, sidebar_after)
-
+        # Resize really resizes: the workspace panel pixel width moves.
+        open_workspace(page)
         panel_before = page.locator('#workspacePanel').bounding_box()['width']
         handle = page.locator('#workspaceResize').bounding_box()
         page.mouse.move(handle['x'] + handle['width'] / 2, handle['y'] + 200)
@@ -907,6 +913,7 @@ def test_v410_parallel_chats_status_marks_and_account_switching(site):
         errors = []
         page.on('pageerror', lambda err: errors.append(str(err)))
         page.goto(site + '/?demo=1', wait_until='networkidle')
+        open_drawer(page)
         page.locator('.chat-row', has_text='Landing page for a photo studio').wait_for(timeout=10000)
 
         # Minimalist list: plain group headers, no green badges.
@@ -932,6 +939,7 @@ def test_v410_parallel_chats_status_marks_and_account_switching(site):
         # Switch to the second account: its chats replace the first one's.
         menu.locator('.account-menu-main', has_text='second@local.invalid').click()
         page.locator('#accountName', has_text='Second User').wait_for(timeout=10000)
+        open_drawer(page)
         page.locator('.chat-row', has_text='Second account notes').wait_for(timeout=10000)
         assert page.locator('.chat-row', has_text='Landing page for a photo studio').count() == 0
 
@@ -939,6 +947,7 @@ def test_v410_parallel_chats_status_marks_and_account_switching(site):
         page.locator('#accountButton').click()
         page.locator('.account-menu-main', has_text='demo@local.invalid').click()
         page.locator('#accountName', has_text='Demo User').wait_for(timeout=10000)
+        open_drawer(page)
         page.locator('.chat-row', has_text='Landing page for a photo studio').wait_for(timeout=10000)
 
         # --- Parallel chats.  Agent Mode demo generations pause on a
@@ -948,10 +957,10 @@ def test_v410_parallel_chats_status_marks_and_account_switching(site):
         rows = page.locator('#chatList .chat-row')
         page.locator('#prompt').fill('Check the first project in demo and report back')
         page.locator('#prompt').press('Enter')
-        rows.nth(0).locator('.run-dot').wait_for(timeout=10000)
+        rows.nth(0).locator('.run-dot').wait_for(state='attached', timeout=10000)
         page.get_by_role('button', name='Deny').last.wait_for(timeout=15000)
 
-        page.locator('#newChatBtn').click()
+        new_chat(page)
         # The new empty chat is the active one and is not generating (the
         # running first chat's row also says "New chat" in demo, so wait for
         # the active row to stop being the running one).
@@ -972,6 +981,7 @@ def test_v410_parallel_chats_status_marks_and_account_switching(site):
         # Going back to the first chat shows its live turn (the pending
         # permission is still there), not the server's saved snapshot.
         # force=True: the sidebar re-renders while chats work.
+        open_drawer(page)
         rows.nth(1).locator('.chat-row-main').click(force=True)
         page.locator('.message-user', has_text='first project').wait_for(timeout=10000)
         page.get_by_role('button', name='Deny').last.wait_for(timeout=10000)
@@ -979,6 +989,7 @@ def test_v410_parallel_chats_status_marks_and_account_switching(site):
         # Answer the FIRST chat's permission from Settings while the second
         # chat is open: the first chat then finishes in the background and
         # earns the green check.
+        open_drawer(page)
         rows.nth(0).locator('.chat-row-main').click(force=True)
         page.locator('.message-user', has_text='second project').wait_for(timeout=10000)
         page.locator('[data-action="settings"]').first.click()
@@ -991,7 +1002,7 @@ def test_v410_parallel_chats_status_marks_and_account_switching(site):
         page.wait_for_function(
             "() => document.querySelectorAll('.chat-row .run-dot').length === 1",
             timeout=30000)
-        rows.nth(1).locator('.done-dot').wait_for(timeout=10000)
+        rows.nth(1).locator('.done-dot').wait_for(state='attached', timeout=10000)
 
         # Finish the second chat from its own view.
         page.get_by_role('button', name='Deny').last.click()
@@ -1001,6 +1012,7 @@ def test_v410_parallel_chats_status_marks_and_account_switching(site):
 
         # Opening the finished chat clears its check.
         row1 = page.locator('.chat-row', has_text='first project')
+        open_drawer(page)
         row1.locator('.chat-row-main').click(force=True)
         page.wait_for_function(
             "() => document.querySelectorAll('.chat-row .done-dot').length === 0",
@@ -1111,17 +1123,19 @@ def test_v516_queue_drafts_find_and_recent_models(site):
         # Drafts survive switching chats.
         page.locator('#prompt').fill('draft that must survive')
         page.wait_for_timeout(250)
-        page.locator('#newChatBtn').click()
+        new_chat(page)
         page.wait_for_function("() => document.querySelector('#prompt').value === ''", timeout=10000)
+        open_drawer(page)
         page.locator('#chatList .chat-row', has_text='First queued-flow').first.locator('.chat-row-main').click(force=True)
         page.wait_for_function(
             "() => document.querySelector('#prompt').value === 'draft that must survive'",
             timeout=10000)
 
         # Recent models group appears after picking a model once.
-        page.locator('#newChatBtn').click()
+        new_chat(page)
         page.wait_for_timeout(600)
         choose_mode(page, 'Direct')
+        open_drawer(page)
         page.locator('#modelsNavBtn').click()
         page.locator('.popover-option', has_text='Sable R1').first.click()
         page.locator('#modelsNavBtn').click()
@@ -1176,6 +1190,7 @@ def test_v551_workspace_rich_previews(site):
         page.on('pageerror', lambda err: errors.append(str(err)))
         page.goto(site + '/?demo=1', wait_until='networkidle')
 
+        open_workspace(page)
         tree = page.locator('#workspaceTree')
         tree.get_by_text('README.md').wait_for(timeout=10000)
         # Markdown renders as a document, not raw text.
@@ -1295,6 +1310,7 @@ def test_v56_refresh_native_question_and_image_choice(site):
 
         page.route('**/api/**', api)
         page.goto(site, wait_until='networkidle')
+        open_drawer(page)
         page.get_by_role('button', name='Open chat: Native Agent choices').click()
 
         saved_card = page.locator('[data-media-choice-card="saved-choice"]')
@@ -1429,6 +1445,7 @@ def test_code_project_tree_and_file_editor(site):
 
         page.route('**/api/**', api)
         page.goto(site, wait_until='networkidle')
+        open_drawer(page)
         page.get_by_role('button', name='Open chat: Bean').click()
         panel = page.locator('#chatProjectPanel')
         panel.wait_for(state='visible', timeout=10000)
@@ -1482,6 +1499,7 @@ def test_workspace_tree_autorefreshes_on_external_change(site):
 
         page.route('**/api/**', api)
         page.goto(site, wait_until='networkidle')
+        open_workspace(page)
         panel = page.locator('#workspacePanel')
         panel.wait_for(state='visible', timeout=10000)
         panel.get_by_text('old.txt').wait_for(timeout=10000)
@@ -1490,4 +1508,55 @@ def test_workspace_tree_autorefreshes_on_external_change(site):
         assert 'old.txt' not in panel.inner_text()
         assert counter['stamp'] >= 3
         assert not errors, errors
+        browser.close()
+
+
+def test_toolbar_layout_drawer_tabs_and_agent_panel(site):
+    sync_api = pytest.importorskip('playwright.sync_api')
+    with sync_api.sync_playwright() as p:
+        browser = p.chromium.launch(headless=True, args=['--no-sandbox'])
+        page = browser.new_page(viewport={'width': 1440, 'height': 900})
+        errors = []
+        page.on('pageerror', lambda err: errors.append(str(err)))
+        page.goto(site + '/?demo=1', wait_until='networkidle')
+
+        # Icons written in the HTML have a real size (they used to collapse).
+        assert page.locator('#workspacePanelTopButton svg').bounding_box()['width'] >= 14
+
+        # The chat list is a drawer: hidden, then opened, then closed by Escape.
+        assert page.locator('#sidebar').is_hidden()
+        open_drawer(page)
+        page.keyboard.press('Escape')
+        assert page.locator('#sidebar').is_hidden()
+
+        # A chat tab opens its chat; the tabs row can be folded away.
+        page.locator('.rail-chip', has_text='Landing page').click()
+        page.locator('.rail-chip.is-active', has_text='Landing page').wait_for()
+        page.locator('#collapseSidebar').click()
+        assert page.locator('#chatRail').is_hidden()
+        page.locator('#collapseSidebar').click()
+        assert page.locator('#chatRail').is_visible()
+        new_chat(page)
+
+        # Choosing a permission mode from the panel keeps the panel open, and a
+        # bypass stays visible on the button after the panel is closed.
+        assert page.locator('#permissionButton').is_hidden()
+        open_agent_panel(page)
+        page.locator('#permissionButton').click()
+        page.locator('.popover-option', has_text='Bypass').first.click()
+        confirm = page.locator('.modal button', has_text='Bypass')
+        if confirm.count():
+            confirm.last.click()
+        page.wait_for_function(
+            "() => document.querySelector('#agentIntegrationButton').classList.contains('is-danger')")
+        open_agent_panel(page)
+        page.locator('#prompt').click()
+        assert page.locator('#agentPanel').is_hidden()
+
+        # A narrow window never scrolls sideways, with the workspace open too.
+        page.set_viewport_size({'width': 420, 'height': 800})
+        open_workspace(page)
+        assert page.evaluate("document.documentElement.scrollWidth") <= 420
+        assert page.locator('.app > .main-shell').bounding_box()['width'] >= 400
+        assert not errors
         browser.close()

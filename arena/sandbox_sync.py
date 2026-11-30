@@ -161,11 +161,36 @@ def find_npm() -> Optional[str]:
     return shutil.which("npm.cmd") or shutil.which("npm")
 
 
-def run_npm_install(root: Path, packages: List[str], timeout: int = 900) -> Tuple[bool, str]:
-    """`npm install [packages]` in root. Package names are validated; no shell is involved."""
+NPM_BROKEN = ("npm on this PC is broken: part of Node.js is missing (npm reports MODULE_NOT_FOUND). "
+              "Repair Node.js, then try again.")
+
+
+def npm_broken_output(text: str) -> bool:
+    return "MODULE_NOT_FOUND" in text or "Cannot find module" in text
+
+
+def npm_health() -> Tuple[bool, str]:
+    """(True, version) when npm runs; (False, why) when it is missing or broken."""
     npm = find_npm()
     if not npm:
-        return False, "Node.js / npm was not found on this computer. Install Node.js, then run npm install in the folder."
+        return False, "Node.js / npm was not found on this computer. Install Node.js from Settings → Components."
+    try:
+        r = subprocess.run([npm, "--version"], capture_output=True, text=True, timeout=30,
+                           creationflags=0x08000000 if os.name == "nt" else 0, encoding="utf-8", errors="replace")
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, f"npm did not start: {e}"
+    out = (r.stdout or "") + (r.stderr or "")
+    if r.returncode != 0 or npm_broken_output(out):
+        return False, NPM_BROKEN if npm_broken_output(out) else f"npm failed: {out.strip()[-300:]}"
+    return True, out.strip()
+
+
+def run_npm_install(root: Path, packages: List[str], timeout: int = 900) -> Tuple[bool, str]:
+    """`npm install [packages]` in root. Package names are validated; no shell is involved."""
+    healthy, why = npm_health()
+    if not healthy:
+        return False, why
+    npm = find_npm()
     names = [p for p in packages if _NPM_NAME.match(p)]
     cmd = [npm, "install", "--no-audit", "--no-fund", *names]
     flags = 0x08000000 if os.name == "nt" else 0
@@ -177,4 +202,6 @@ def run_npm_install(root: Path, packages: List[str], timeout: int = 900) -> Tupl
     except OSError as e:
         return False, f"Could not start npm: {e}"
     tail = "\n".join((r.stdout + "\n" + r.stderr).strip().splitlines()[-6:])
+    if r.returncode != 0 and npm_broken_output(r.stdout + r.stderr):
+        return False, NPM_BROKEN
     return r.returncode == 0, tail

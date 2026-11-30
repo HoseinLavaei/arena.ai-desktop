@@ -758,7 +758,8 @@ You can start with a more structured option: one script, short captions, and a c
     { id: 'battle', label: 'Battle Mode', title: 'Battle Mode', desc: 'Battle 2 anonymous models', icon: 'swords' },
     { id: 'agent', label: 'Agent Mode', title: 'Agent Mode', desc: 'Built for complex tasks', icon: 'spark' },
     { id: 'side-by-side', label: 'Side by Side', title: 'Side by Side', desc: 'Compare 2 models of your choice', icon: 'columns' },
-    { id: 'direct', label: 'Direct', title: 'Direct', desc: 'Chat with 1 model at a time', icon: 'message' }
+    { id: 'direct', label: 'Direct', title: 'Direct', desc: 'Chat with 1 model at a time', icon: 'message' },
+    { id: 'merge', label: 'Merge', title: 'Merge', desc: 'Two of your models answer, then one combines them', icon: 'layers', ownOnly: true }
   ];
   const MODALITIES = [
     { id: 'video', label: 'Video', icon: 'video', desc: 'Generate Videos' },
