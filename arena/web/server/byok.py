@@ -9,6 +9,8 @@
 # Not a standalone module: arena/web/app.py runs the parts in order inside
 # its own namespace, so names from earlier parts are in scope.
 
+import hashlib
+
 from arena import providers
 from arena import openai_server
 from arena.config import CONFIG_DIR
@@ -599,6 +601,25 @@ def _api_chat(body: dict, session: str):
     yield from providers.stream_chat(prov, mid, messages, body.get("tools") or None)
 
 
+def _api_session_key(model: str, messages: list, session: str) -> str:
+    """Stable conversation key. An explicit header wins. Otherwise hash the model and
+    the first user message, which OpenAI-style clients resend unchanged each turn."""
+    if session:
+        return session
+    first = next((m for m in messages if m.get("role") == "user"), None)
+    if first is None:
+        return ""
+    seed = json.dumps([model, _flatten_content(first.get("content"))], ensure_ascii=False)
+    return "auto:" + hashlib.sha256(seed.encode("utf-8")).hexdigest()
+
+
+def _continues_chat(stored: dict, messages: list) -> bool:
+    """True when the stored chat holds exactly the turns before the newest user message."""
+    stored_turns = sum(1 for m in stored.get("messages") or [] if m.get("role") == "user")
+    incoming_turns = sum(1 for m in messages if m.get("role") == "user")
+    return incoming_turns >= 1 and stored_turns == incoming_turns - 1
+
+
 def _api_chat_arena(name: str, messages: list, session: str):
     """Route an OpenAI-style request into a Direct chat on Arena through this app.
 
@@ -610,8 +631,12 @@ def _api_chat_arena(name: str, messages: list, session: str):
     match = next((m for m in _arena_api_models() if m["name"] == name), None)
     if match is None:
         raise providers.ProviderError(f"Arena has no Direct text model named {name!r}.", 404)
-    chat_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "arena-desktop-api:" + session)) if session else str(uuid.uuid4())
-    known = bool((_load_chat(chat_id) or {}).get("messages"))
+    key = _api_session_key(name, messages, session)
+    chat_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "arena-desktop-api:" + key)) if key else str(uuid.uuid4())
+    stored = _load_chat(chat_id) or {}
+    if stored.get("messages") and not _continues_chat(stored, messages):
+        chat_id, stored = str(uuid.uuid4()), {}  # a different conversation reached the same key
+    known = bool(stored.get("messages"))
     last_user = next((m for m in reversed(messages) if m.get("role") == "user"), {})
     if known:
         text = _flatten_content(last_user.get("content"))
