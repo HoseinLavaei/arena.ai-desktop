@@ -138,9 +138,31 @@
 
   // Appearance preferences (Settings → Appearance), kept on this computer.
   function uiPref(key) { try { return localStorage.getItem(`arena.${key}`) || ''; } catch { return ''; } }
+  const UI_PREF_KEYS = ["showReasoning", "smoothStream", "textSize", "reduceMotion"];
   function setUiPref(key, value) {
-    try { localStorage.setItem(`arena.${key}`, value); } catch { /* storage unavailable */ }
+    try { localStorage.setItem("arena." + key, value); } catch { /* storage unavailable */ }
     applyUiPrefs();
+    const current = (state.appSettings && state.appSettings.ui_prefs) || {};
+    const prefs = { ...current, [key]: value };
+    state.appSettings = { ...(state.appSettings || {}), ui_prefs: prefs };
+    API.saveSettings({ ui_prefs: prefs }).catch(() => {});
+  }
+  function hydrateUiPrefs() {
+    const server = (state.appSettings && state.appSettings.ui_prefs) || {};
+    const merged = { ...server };
+    for (const key of UI_PREF_KEYS) {
+      if (server[key] !== undefined) {
+        try { localStorage.setItem("arena." + key, String(server[key])); } catch { /* storage unavailable */ }
+      } else if (uiPref(key) !== "") {
+        merged[key] = uiPref(key);
+      }
+    }
+    if (Object.keys(merged).length !== Object.keys(server).length) {
+      state.appSettings = { ...(state.appSettings || {}), ui_prefs: merged };
+      API.saveSettings({ ui_prefs: merged }).catch(() => {});
+    }
+    applyUiPrefs();
+    if (typeof scheduleChatRender === "function") scheduleChatRender();
   }
   function applyUiPrefs() {
     const root = document.documentElement;
@@ -12969,6 +12991,8 @@ You can start with a more structured option: one script, short captions, and a c
   async function runFirstRunSetup() {
     let settings = {};
     try { settings = await API.getSettings(); } catch { return; }
+    state.appSettings = { ...(state.appSettings || {}), ...settings };
+    hydrateUiPrefs();
     if (settings?.setup_done || navigator.webdriver) return; // automated browsers (tests) never see the one-time overlay
 
     const overlay = el('div', { class: 'setup-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'setupTitle' });

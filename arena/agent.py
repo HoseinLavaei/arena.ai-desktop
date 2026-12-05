@@ -11,8 +11,10 @@ its own copy of the folder (option-a, option-b) so their work never collides.
 import difflib
 import hashlib
 import json
+import os
 import re
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -399,23 +401,30 @@ def _prepare(cmd: str):
 
 
 def _kill_tree(proc) -> None:
-    try:
-        if os_name_is_windows():
+    if os_name_is_windows():
+        try:
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
                            capture_output=True, timeout=10)
-        else:
-            proc.kill()
-    except Exception:
-        try:
-            proc.kill()
+            return
         except Exception:
             pass
-
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)  # the job leads its own group, see _spawn
+            return
+        except OSError:
+            pass
+    try:
+        proc.kill()
+    except Exception:
+        pass
 
 def _spawn(args, use_shell: bool, cwd, stdout, stderr):
     kwargs = {}
     if os_name_is_windows():
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    else:
+        kwargs["start_new_session"] = True  # own process group, so _kill_tree reaches grandchildren
     return subprocess.Popen(args, shell=use_shell, cwd=str(cwd), stdin=subprocess.DEVNULL,
                             stdout=stdout, stderr=stderr, env=_shell_env(), **kwargs)
 

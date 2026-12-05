@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 try:
@@ -191,15 +192,26 @@ def parse_cookie_input(raw: str) -> Tuple[str, Dict[str, str], Optional[Dict[str
     return cookie_str, cookies, user_info
 
 
+def _clipboard_command() -> Optional[List[str]]:
+    """The command that prints clipboard text on this system, or None if no tool is available."""
+    if os.name == "nt":
+        return ["powershell", "-NoProfile", "-Command", "Get-Clipboard"]
+    if sys.platform == "darwin":
+        return ["pbpaste"]
+    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-paste"):
+        return ["wl-paste", "--no-newline"]
+    if os.environ.get("DISPLAY") and shutil.which("xclip"):
+        return ["xclip", "-selection", "clipboard", "-o"]
+    return None
+
+
 def get_clipboard_text() -> str:
-    """Safely get text from Windows clipboard via PowerShell."""
+    """Read text from the system clipboard. Returns "" if no clipboard tool is available."""
+    cmd = _clipboard_command()
+    if cmd is None:
+        return ""
     try:
-        res = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", "Get-Clipboard"],
-            capture_output=True,
-            text=True,
-            timeout=3,
-        )
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=3)
         return (res.stdout or "").strip()
     except Exception:
         return ""

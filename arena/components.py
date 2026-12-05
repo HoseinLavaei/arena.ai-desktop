@@ -54,8 +54,11 @@ def _is_windows() -> bool:
 
 
 def cloudflared_path() -> Optional[Path]:
-    candidate = BIN_DIR / ("cloudflared.exe" if _is_windows() else "cloudflared")
-    return candidate if candidate.is_file() else None
+    managed = BIN_DIR / ("cloudflared.exe" if _is_windows() else "cloudflared")
+    if managed.is_file():
+        return managed
+    found = shutil.which("cloudflared")
+    return Path(found) if found else None
 
 
 def _run_version(args: List[str], cache_key: str) -> Optional[str]:

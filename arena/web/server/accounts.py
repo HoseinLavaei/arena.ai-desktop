@@ -501,6 +501,10 @@ _SETTINGS_ALLOWLIST = frozenset({
     "workspace_dir", "default_mode", "default_modality", "model_a", "model_b",
     "sidebar_collapsed", "sound", "notifications", "check_updates",
     "notify_sound", "notify_volume", "notify_sound_style", "update_check", "setup_done",
+    "tray_enabled", "gateway_enabled", "gateway_auto", "gateway_servers", "gateway_workspace",
+    "beta_updates", "elo_enabled", "auto_continue", "pacing", "pacing_preset", "cheap_subagents", "account_failover",
+    "arena_connectors_off",
+    "ui_prefs",
 })
 
 @app.route("/api/settings", methods=["GET", "POST"])
