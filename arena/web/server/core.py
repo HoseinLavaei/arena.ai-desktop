@@ -31,6 +31,7 @@ from flask import Flask, Response, jsonify, request, send_file, send_from_direct
 # Add parent to path for arena imports
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
+from arena.paths import write_private
 from arena.config import (
     BASE_URL,
     CHATS_DIR,
@@ -420,9 +421,7 @@ def _save_chat(chat_id: str, title: str, messages: list,
     }
     # Atomic replace: readers (chat list, parallel chats) never see a
     # half-written file.
-    tmp_file = chat_dir / "chat.json.tmp"
-    tmp_file.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp_file, chat_file)
+    write_private(chat_file, json.dumps(data, ensure_ascii=False, indent=1))
 
 
 def _load_chat(chat_id: str) -> Optional[dict]:

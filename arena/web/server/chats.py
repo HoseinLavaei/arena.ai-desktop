@@ -296,7 +296,7 @@ def api_memory_save():
     try:
         if isinstance(data.get("global"), str):
             GLOBAL_MEMORY_FILE.parent.mkdir(parents=True, exist_ok=True)
-            GLOBAL_MEMORY_FILE.write_text(data["global"], encoding="utf-8")
+            write_private(GLOBAL_MEMORY_FILE, data["global"])
         if isinstance(data.get("workspace"), str) and folder:
             Path(folder).mkdir(parents=True, exist_ok=True)
             (Path(folder) / MEMORY_FILE_NAME).write_text(data["workspace"], encoding="utf-8")
@@ -420,8 +420,7 @@ def api_settings_import():
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     try:
         backup_dir.mkdir(parents=True, exist_ok=True)
-        (backup_dir / f"settings-{stamp}.json").write_text(
-            json.dumps(_settings_bundle(), ensure_ascii=False, indent=1), encoding="utf-8")
+        write_private(backup_dir / f"settings-{stamp}.json", json.dumps(_settings_bundle(), ensure_ascii=False, indent=1))
     except OSError as e:
         return jsonify({"error": f"Could not back up the current settings first: {e}",
                         "code": "backup_failed"}), 500
@@ -444,7 +443,7 @@ def api_settings_import():
         if isinstance(data.get("memory_global"), str):
             mem = data["memory_global"][:_MEMORY_CAP]
             GLOBAL_MEMORY_FILE.parent.mkdir(parents=True, exist_ok=True)
-            GLOBAL_MEMORY_FILE.write_text(mem, encoding="utf-8")
+            write_private(GLOBAL_MEMORY_FILE, mem)
         folder = _chosen_ws()
         if folder and isinstance(data.get("memory_workspace"), str):
             mem = data["memory_workspace"][:_MEMORY_CAP]

@@ -13,6 +13,7 @@ in the profile folder and are never returned by the API.
 from __future__ import annotations
 
 import json
+from arena.paths import ensure_private_dir, write_private
 import re
 from urllib.parse import urlparse
 import secrets
@@ -130,10 +131,8 @@ def _read() -> Dict[str, Any]:
 
 
 def _write(data: Dict[str, Any]) -> None:
-    PROVIDERS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = PROVIDERS_FILE.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(PROVIDERS_FILE)
+    ensure_private_dir(PROVIDERS_FILE.parent)
+    write_private(PROVIDERS_FILE, json.dumps(data, ensure_ascii=False, indent=1))
 
 
 def _seal(secret: str) -> str:
