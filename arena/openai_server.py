@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import sys
 import threading
 import time
 import uuid
@@ -100,7 +101,11 @@ class _Handler(BaseHTTPRequestHandler):
             return
         session = (self.headers.get("X-Session-Id") or self.headers.get("x-codex-session-id")
                    or self.headers.get("X-Conversation-Id") or "").strip()[:200]
-        events = self.owner.chat_fn(body, session)
+        try:
+            events = self.owner.chat_fn(body, session)
+        except Exception as e:  # noqa: BLE001 - becomes an OpenAI-style error
+            self._error(int(getattr(e, "status", 0) or 502), str(e), "upstream_error")
+            return
         model = str(body.get("model") or "")
         if body.get("stream"):
             self._stream(events, model)
@@ -179,8 +184,9 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 class _Server(ThreadingHTTPServer):
-    # On Windows SO_REUSEADDR lets another program bind the same port silently; a busy port must fail.
-    allow_reuse_address = False
+    # Windows: SO_REUSEADDR lets another process bind the same port silently, so it stays off there.
+    # Linux/macOS: it lets us rebind right after stop() while old sockets sit in TIME_WAIT.
+    allow_reuse_address = sys.platform != "win32"
     daemon_threads = True
 
 
