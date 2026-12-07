@@ -16,6 +16,15 @@ from pathlib import Path
 LOG = logging.getLogger("arena.desktop")
 
 
+def _webview_gui() -> str:
+    """pywebview backend. PYWEBVIEW_GUI overrides it. Otherwise use Edge WebView2 on
+    Windows and GTK everywhere else."""
+    forced = os.environ.get("PYWEBVIEW_GUI", "").strip()
+    if forced:
+        return forced
+    return "edgechromium" if sys.platform == "win32" else "gtk"
+
+
 def find_free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
@@ -578,7 +587,7 @@ def main():
 
     storage = CONFIG_DIR / "webview"
     storage.mkdir(parents=True, exist_ok=True)
-    webview.start(gui="edgechromium", private_mode=False, storage_path=str(storage),
+    webview.start(gui=_webview_gui(), private_mode=False, storage_path=str(storage),
                   icon=str(ico) if ico.exists() else None, debug=bool(os.environ.get("ARENA_DEBUG")))
     os._exit(0)
 
