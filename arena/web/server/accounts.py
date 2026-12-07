@@ -24,7 +24,7 @@ def _accounts_load() -> dict:
 def _accounts_save(store: dict):
     try:
         ACCOUNTS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        ACCOUNTS_FILE.write_text(json.dumps(store, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_private(ACCOUNTS_FILE, json.dumps(store, ensure_ascii=False, indent=1))
     except Exception:
         LOG.exception("accounts store save failed")
 
@@ -277,9 +277,9 @@ def _activate_cookie(cookie_str: str, method: str):
         return jsonify({"ok": False, "error": f"arena.ai rejected this session ({err}). Sign in on arena.ai again, then copy fresh cookies."}), False
     ensure_config_dir()
     try:
-        COOKIE_FILE.write_bytes(crypto.encrypt(candidate.cookie_str.encode("utf-8")))
+        write_private(COOKIE_FILE, crypto.encrypt(candidate.cookie_str.encode("utf-8")))
     except Exception:
-        COOKIE_FILE.write_text(candidate.cookie_str, encoding="utf-8")
+        write_private(COOKIE_FILE, candidate.cookie_str)
     _client = candidate
     _me_cache.update(t=time.time(), user=user, err=None)
     _register_account(user, candidate.cookie_str)

@@ -12,6 +12,7 @@ import threading
 import time
 import urllib.parse
 from pathlib import Path
+from arena.paths import ensure_private_dir
 
 LOG = logging.getLogger("arena.desktop")
 
@@ -535,7 +536,9 @@ def main():
     from arena.engine import ENGINE
 
     contracts.load_overrides()
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    ensure_private_dir(CONFIG_DIR)
+    if sys.platform != "win32":
+        os.close(os.open(CONFIG_DIR / "desktop.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600))
     logging.basicConfig(filename=str(CONFIG_DIR / "desktop.log"), level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("werkzeug").setLevel(logging.WARNING)  # keep the log to what the app does

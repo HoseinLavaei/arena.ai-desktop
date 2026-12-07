@@ -15,6 +15,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from arena.console import con
+from arena.paths import ensure_private_dir
 from arena.config import BASE_URL, API_PREFIX, CONFIG_DIR, load_config, save_config
 
 CACHE_FILE = CONFIG_DIR / "models_cache.json"
@@ -133,7 +134,7 @@ def sync_models(cookie: Optional[str] = None, force: bool = False,
     anonymous requests, which used to freeze the catalog on the last
     successful anonymous fetch forever (new models never appeared).
     """
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    ensure_private_dir(CONFIG_DIR)
 
     if not force and CACHE_FILE.exists():
         try:

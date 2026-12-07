@@ -63,8 +63,7 @@ def _schedule_arena_title(chat_id: str) -> None:
             if fresh.get("title") != title:
                 fresh["title"] = title
                 try:
-                    (CHATS_DIR / chat_id / "chat.json").write_text(
-                        json.dumps(fresh, ensure_ascii=False, indent=2), encoding="utf-8")
+                    write_private(CHATS_DIR / chat_id / "chat.json", json.dumps(fresh, ensure_ascii=False, indent=2))
                 except OSError:
                     return
             return
@@ -677,7 +676,7 @@ def _sync_save(root: Path, man: dict) -> None:
     try:
         f = _sync_file(root)
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps(man), encoding="utf-8")
+        write_private(f, json.dumps(man))
     except OSError:
         pass
 
