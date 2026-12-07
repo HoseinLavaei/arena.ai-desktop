@@ -140,7 +140,7 @@
   function uiPref(key) { try { return localStorage.getItem(`arena.${key}`) || ''; } catch { return ''; } }
   const UI_PREF_KEYS = ["showReasoning", "smoothStream", "textSize", "reduceMotion"];
   function setUiPref(key, value) {
-    try { localStorage.setItem("arena." + key, value); } catch { /* storage unavailable */ }
+    try { localStorage.setItem(`arena.${key}`, value); } catch { /* storage unavailable */ }
     applyUiPrefs();
     const current = (state.appSettings && state.appSettings.ui_prefs) || {};
     const prefs = { ...current, [key]: value };
@@ -152,7 +152,7 @@
     const merged = { ...server };
     for (const key of UI_PREF_KEYS) {
       if (server[key] !== undefined) {
-        try { localStorage.setItem("arena." + key, String(server[key])); } catch { /* storage unavailable */ }
+        try { localStorage.setItem(`arena.${key}`, String(server[key])); } catch { /* storage unavailable */ }
       } else if (uiPref(key) !== "") {
         merged[key] = uiPref(key);
       }

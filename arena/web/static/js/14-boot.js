@@ -628,6 +628,8 @@
   async function runFirstRunSetup() {
     let settings = {};
     try { settings = await API.getSettings(); } catch { return; }
+    state.appSettings = { ...(state.appSettings || {}), ...settings };
+    hydrateUiPrefs();
     if (settings?.setup_done || navigator.webdriver) return; // automated browsers (tests) never see the one-time overlay
 
     const overlay = el('div', { class: 'setup-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'setupTitle' });
