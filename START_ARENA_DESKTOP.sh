@@ -57,7 +57,7 @@ if [ "$PYWEBVIEW_GUI" = "qt" ] && ! "$VENV_PY" -c "import PyQt6.QtWebEngineWidge
 fi
 
 echo "Starting Arena Desktop..."
-"$VENV_PY" -m arena.desktop
+"$VENV_PY" -m arena.desktop "$@"
 status=$?
 
 if [ "$status" -ne 0 ]; then
