@@ -18,6 +18,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from arena.paths import write_private
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from arena.config import CONFIG_DIR, ensure_config_dir
@@ -46,7 +47,7 @@ def ensure_config_file(path: Optional[Path] = None) -> Path:
             ),
             "mcpServers": {},
         }
-        target.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        write_private(target, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     return target
 
 
@@ -74,9 +75,7 @@ def save_config(data: Dict[str, Any], path: Optional[Path] = None) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     if not isinstance(data.get("mcpServers"), dict):
         data["mcpServers"] = {}
-    tmp = target.with_suffix(target.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(target)
+    write_private(target, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     return target
 
 
@@ -883,7 +882,7 @@ def _client_info_file(preset_id: str, values: Dict[str, Any]) -> str:
     folder = CONFIG_DIR / "mcp-oauth"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{preset_id}.json"
-    path.write_text(json.dumps(info), encoding="utf-8")
+    write_private(path, json.dumps(info))
     return str(path)
 
 

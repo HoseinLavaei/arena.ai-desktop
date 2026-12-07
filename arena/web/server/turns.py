@@ -31,7 +31,7 @@ def _usage() -> dict:
 def _usage_save() -> None:
     try:
         USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        USAGE_FILE.write_text(json.dumps(_usage(), ensure_ascii=False), encoding="utf-8")
+        write_private(USAGE_FILE, json.dumps(_usage(), ensure_ascii=False))
     except Exception:
         pass
 

@@ -8,6 +8,7 @@ import sys
 import atexit
 from pathlib import Path
 from typing import Dict, Any, Optional
+from arena.paths import ensure_private_dir, write_private
 
 
 def _config_dir() -> Path:
@@ -47,7 +48,7 @@ class UserAbort(Exception):
 
 def ensure_config_dir() -> Path:
     """Ensure the config folder (~/.arena-personal) exists."""
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    ensure_private_dir(CONFIG_DIR)
     return CONFIG_DIR
 
 
@@ -65,7 +66,7 @@ def load_config() -> Dict[str, Any]:
 def save_config(cfg: Dict[str, Any]) -> None:
     """Save configuration to disk."""
     ensure_config_dir()
-    CONFIG_FILE.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    write_private(CONFIG_FILE, json.dumps(cfg, indent=2))
 
 
 def get_cookie() -> Optional[str]:
@@ -90,9 +91,9 @@ def save_cookie(val: str) -> None:
     ensure_config_dir()
     try:
         from arena.crypto import encrypt
-        COOKIE_FILE.write_bytes(encrypt(val.strip().encode("utf-8")))
+        write_private(COOKIE_FILE, encrypt(val.strip().encode("utf-8")))
     except Exception:
-        COOKIE_FILE.write_text(val.strip(), encoding="utf-8")
+        write_private(COOKIE_FILE, val.strip())
 
 
 def clear_cookie() -> None:

@@ -42,6 +42,7 @@ a = Analysis(
         'arena.web.server.workspace',
         'arena.web.server.connectors',
         'arena.web.server.byok',
+        'arena.paths',
         'arena.providers',
         'arena.openai_server',
         'arena.engine_js',
